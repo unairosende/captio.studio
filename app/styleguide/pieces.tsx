@@ -1,8 +1,9 @@
 'use client'
 
-import type { CSSProperties, ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 
 import { PanelBottomIcon } from '@/components/editor/icons'
+import LangPicker from '@/components/editor/LangPicker'
 
 import s from './styleguide.module.css'
 
@@ -163,6 +164,23 @@ function Grid({ title, note, na = {}, wide = false, children }: {
   )
 }
 
+/** The language picker is one piece with one behaviour, so it is shown live rather than in seven states. */
+function LangDemo() {
+  const [lang, setLang] = useState('Spanish')
+  return (
+    <section className={s.section}>
+      <div>
+        <h2>Idioma</h2>
+        <p>Desplegable con los idiomas de siempre y «Otro…», que abre un campo: se escribe el idioma en castellano o en inglés —euskera, gallego, sueco— y se fija al pulsar Intro o al salir del campo. Debajo dice cómo lo ha entendido, con su código; si no lo reconoce, avisa y lo usa tal cual.</p>
+      </div>
+      <div className={s.stackWide}>
+        <label className="caps" htmlFor="sg-lang">Idioma de destino</label>
+        <LangPicker id="sg-lang" value={lang} onChange={setLang} />
+      </div>
+    </section>
+  )
+}
+
 const Sk = ({ w }: { w: string }) => <span className="skeleton" style={{ width: w }} />
 
 /* ── Las piezas ─────────────────────────────────────────────────────────── */
@@ -222,6 +240,8 @@ export function Pieces() {
           </div>
         )}
       </Grid>
+
+      <LangDemo />
 
       <Grid
         title="Pestañas de idioma"

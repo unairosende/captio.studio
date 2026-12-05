@@ -5,12 +5,13 @@ import { useRef, useState, type ReactNode } from 'react'
 import { LOAD_MEDIA } from '@/components/timeline/Timeline'
 import type { Entitlement } from '@/lib/entitlement'
 import { TRIAL } from '@/lib/plans'
-import { QUICK_LANGS, SOURCE_LANGUAGES, TARGET_LANGUAGES } from '@/lib/providers'
+import { DEFAULT_LANGS } from '@/lib/lang'
 import type { ParseHint, SubtitleFormat } from '@/lib/subtitles'
 import { formatDuration } from '@/lib/usage'
 import { useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
+import LangPicker from './LangPicker'
 import {
   CommentIcon, DeliverIcon, FileIcon, MicIcon, PanelLeftIcon, PropsIcon, ReviewIcon, TranslateIcon,
 } from './icons'
@@ -85,15 +86,13 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
 
   const [hint, setHint] = useState<ParseHint>('auto')
   const [paste, setPaste] = useState('')
-  const [custom, setCustom] = useState('')
-  const [showCustom, setShowCustom] = useState(false)
   const [exportFmt, setExportFmt] = useState<SubtitleFormat>('srt')
   const [transcriptFmt, setTranscriptFmt] = useState<'docx' | 'txt'>('docx')
   const [allFmt, setAllFmt] = useState<'xlsx' | 'csv'>('xlsx')
 
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const targetLang = showCustom ? custom.trim() : tgtLang
+  const targetLang = tgtLang
   const meter = allowanceOf(entitlement)
   const step = STEPS.find(st => st.id === open)
   // What Transcribir sends is what the viewer plays. Choosing a file here
@@ -161,11 +160,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
                 {/* The sequence's own language, the one Traducir reads from too: one value, wherever it is chosen. */}
                 <div>
                   <label className="caps" htmlFor="xcLang">Idioma del audio</label>
-                  <div className="select-wrap">
-                    <select id="xcLang" className="field" value={srcLang} onChange={e => setSrcLang(e.target.value)}>
-                      {SOURCE_LANGUAGES.map(l => <option key={l}>{l}</option>)}
-                    </select>
-                  </div>
+                  <LangPicker id="xcLang" auto value={srcLang} onChange={setSrcLang} />
                 </div>
                 {media ? (
                   <div className={s.file}>
@@ -195,25 +190,14 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
               <>
                 <div>
                   <label className="caps" htmlFor="srcLang">Idioma de origen</label>
-                  <div className="select-wrap">
-                    <select id="srcLang" className="field" value={srcLang} onChange={e => setSrcLang(e.target.value)}>
-                      {SOURCE_LANGUAGES.map(l => <option key={l}>{l}</option>)}
-                    </select>
-                  </div>
+                  <LangPicker id="srcLang" auto value={srcLang} onChange={setSrcLang} />
                 </div>
                 <div>
                   <label className="caps" htmlFor="tgtLang">Idioma de destino</label>
-                  <div className="select-wrap">
-                    <select id="tgtLang" className="field" value={showCustom ? '__custom__' : tgtLang}
-                      onChange={e => { if (e.target.value === '__custom__') setShowCustom(true); else { setShowCustom(false); setTgtLang(e.target.value) } }}>
-                      {TARGET_LANGUAGES.map(l => <option key={l}>{l}</option>)}
-                      <option value="__custom__">Otro…</option>
-                    </select>
-                  </div>
-                  {showCustom && <input className={`field ${s.follows}`} value={custom} onChange={e => setCustom(e.target.value)} placeholder="Escribe el idioma" />}
+                  <LangPicker id="tgtLang" value={tgtLang} onChange={setTgtLang} />
                   <div className={`${s.chips} ${s.follows}`}>
-                    {QUICK_LANGS.map(l => (
-                      <button key={l} className="chip" aria-pressed={!showCustom && tgtLang === l} onClick={() => { setShowCustom(false); setTgtLang(l) }}>{langCode(l)}</button>
+                    {DEFAULT_LANGS.map(l => (
+                      <button key={l} className="chip" aria-pressed={tgtLang === l} onClick={() => setTgtLang(l)}>{langCode(l)}</button>
                     ))}
                   </div>
                 </div>

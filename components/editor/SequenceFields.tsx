@@ -3,11 +3,11 @@
 import { useState } from 'react'
 
 import GlossaryRows from '@/components/glossary/GlossaryRows'
-import { SOURCE_LANGUAGES } from '@/lib/providers'
 import { LINE_CHARS, qcFor, qcForMode } from '@/lib/subtitles'
 import { useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
+import LangPicker from './LangPicker'
 
 /** Which kind of property moved, so the panel can say what adapting it takes. */
 export type Changed = 'layout' | 'sdh' | 'lang'
@@ -42,11 +42,7 @@ export default function SequenceFields({ idPrefix, onChange }: {
     <div className={s.fields}>
       <div>
         <label className="caps" htmlFor={`${idPrefix}Lang`}>Idioma del original</label>
-        <div className="select-wrap">
-          <select id={`${idPrefix}Lang`} className="field" value={srcLang} onChange={e => { setSrcLang(e.target.value); onChange?.('lang') }}>
-            {SOURCE_LANGUAGES.map(l => <option key={l}>{l}</option>)}
-          </select>
-        </div>
+        <LangPicker id={`${idPrefix}Lang`} auto value={srcLang} onChange={l => { setSrcLang(l); onChange?.('lang') }} />
       </div>
       <div className={s.fieldPair}>
         <div>

@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation'
 import { termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 import { api, must } from '@/lib/api'
 import { decodeAudio } from '@/lib/audio/decode'
-import { LANG_CODES, TRANSLATION_BATCH, TRANSLATION_PAUSE_MS } from '@/lib/providers'
+import { resolveLanguage } from '@/lib/lang'
+import { TRANSLATION_BATCH, TRANSLATION_PAUSE_MS } from '@/lib/providers'
 import { loadMedia } from '@/lib/timeline/playhead'
 import { MAX_UPLOAD_BYTES } from '@/lib/upload'
 import {
@@ -38,7 +39,7 @@ import type { Subtitle } from '@/types/subtitle'
 
 /** A language as its two-letter code, for a tab or a status line. */
 export function langCode(lang: string): string {
-  return LANG_CODES[lang] ?? lang.slice(0, 2).toUpperCase()
+  return resolveLanguage(lang)?.code.toUpperCase() ?? lang.slice(0, 2).toUpperCase()
 }
 
 /** The source, which may not have been named yet: then it is just "original". */
@@ -250,7 +251,7 @@ export function useTranscribe() {
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({
           mediaId,
-          language: LANG_CODES[srcLang]?.toLowerCase(),
+          language: resolveLanguage(srcLang)?.code,
           // The cues are cut to these, and SDH asks for the sounds and the speakers.
           ...settings,
           glossary,
