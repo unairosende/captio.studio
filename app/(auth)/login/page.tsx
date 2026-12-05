@@ -2,11 +2,12 @@
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 
 import { AuthCard, AuthForm, Field, FormError } from '@/components/auth/AuthCard'
 import { GoogleButton } from '@/components/auth/GoogleButton'
 import { signIn } from '@/lib/auth/client'
+import { keepImport, readImportHash } from '@/lib/portalImport'
 
 function LoginForm() {
   const [email, setEmail] = useState('')
@@ -25,6 +26,20 @@ function LoginForm() {
    */
   const raw = params.get('next') ?? ''
   const next = raw.startsWith('/') && !raw.startsWith('//') ? raw : '/dashboard'
+
+  /*
+   * A video sent from the portal to /importar arrives here first when there is
+   * no session, its link still in the fragment — and the way back, through
+   * Google or the form, returns to `next` without it. Kept in this tab instead,
+   * where /importar looks when its address brings nothing. Never added to
+   * `next`: that travels through Better Auth's server, and the link is a key.
+   */
+  useEffect(() => {
+    const link = readImportHash(window.location.hash)
+    if (!link) return
+    keepImport(link)
+    history.replaceState(null, '', window.location.pathname + window.location.search)
+  }, [])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()

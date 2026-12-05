@@ -71,8 +71,8 @@ export default function ImportarClient({ projects }: { projects: { id: string; n
               <h2>No hay ningún vídeo que importar</h2>
             </div>
             <p className={s.hint}>
-              Este enlace no trae un vídeo de Frame.io, o ya se ha usado. Vuelve a abrirlo desde el portal; si te ha pedido entrar,
-              el enlace se ha perdido por el camino y hay que pulsarlo otra vez. <Link href="/dashboard">Ir a los proyectos</Link>
+              Este enlace no trae un vídeo de Frame.io, o ya se ha usado. Vuelve a abrirlo desde el portal.{' '}
+              <Link href="/dashboard">Ir a los proyectos</Link>
             </p>
           </>
         )}
