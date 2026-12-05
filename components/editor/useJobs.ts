@@ -62,6 +62,9 @@ export function useSpent() {
 
 /* ── Importar ───────────────────────────────────────────────────────────── */
 
+/** What both paste boxes say when what was pasted gave no cues. */
+export const NO_CUES_PASTED = 'No he sacado ningún cue de lo pegado. Prueba a elegir el formato.'
+
 export function useImport() {
   const loadSubtitles = useSubtitleStore(s => s.loadSubtitles)
 
@@ -71,10 +74,13 @@ export function useImport() {
     r.readAsText(f)
   }
 
-  function fromText(txt: string, hint: ParseHint) {
-    const t = txt.trim()
-    if (!t) return
-    loadSubtitles(parseContent(t, 'pasted.srt', hint))
+  /** False when the text gives no cues: then nothing loads, so the cues already there are not wiped. */
+  function fromText(txt: string, hint: ParseHint): boolean {
+    // No extension: with the format on auto, the text itself says what it is.
+    const subs = parseContent(txt.trim(), 'pasted', hint)
+    if (!subs.length) return false
+    loadSubtitles(subs)
+    return true
   }
 
   /**

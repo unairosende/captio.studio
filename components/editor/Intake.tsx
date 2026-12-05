@@ -3,7 +3,7 @@
 import { useRef, useState, type DragEvent } from 'react'
 
 import s from './editor.module.css'
-import { ANY_FILE, useImport } from './useJobs'
+import { ANY_FILE, NO_CUES_PASTED, useImport } from './useJobs'
 
 /**
  * What an empty sequence shows where the cues will be: the way in.
@@ -22,6 +22,7 @@ export default function Intake({ onMore }: {
   const [paste, setPaste] = useState('')
   const [over, setOver] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [pasteError, setPasteError] = useState(false)
 
   const take = (f: File | undefined) => {
     if (!f) return
@@ -53,12 +54,14 @@ export default function Intake({ onMore }: {
           <div className={s.hint}>El vídeo o el audio se ve en el visor y se transcribe; los subtítulos y el texto entran como cues.</div>
           <div>
             <label className="caps" htmlFor="intakePaste">O pega el texto</label>
-            <textarea id="intakePaste" className="field" rows={5} value={paste} onChange={e => setPaste(e.target.value)}
+            <textarea id="intakePaste" className="field" rows={5} value={paste} onChange={e => { setPaste(e.target.value); setPasteError(false) }}
               placeholder="SRT, VTT, CSV o una línea por cue…" spellCheck={false} />
             <div className={`${s.chips} ${s.follows}`}>
-              <button className="btn" disabled={!paste.trim()} onClick={() => { importJob.fromText(paste, 'auto'); setPaste('') }}>Leer lo pegado</button>
+              <button className="btn" disabled={!paste.trim()}
+                onClick={() => { if (importJob.fromText(paste, 'auto')) setPaste(''); else setPasteError(true) }}>Leer lo pegado</button>
               <button className="btn btn-quiet" onClick={onMore}>Elegir el formato</button>
             </div>
+            {pasteError && <div className={`${s.jobMsg} ${s.follows}`} data-tone="danger" role="alert">{NO_CUES_PASTED}</div>}
           </div>
         </div>
       </div>

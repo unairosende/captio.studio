@@ -114,6 +114,20 @@ con dos líneas
     assert.equal(parseSrt('1\n00:00:01,000 --> 00:00:03,000\n\n').length, 0)
   })
 
+  it('reads VTT cues with no number and settings after the end time', () => {
+    const vtt = 'WEBVTT\n\nNOTE de rodaje\n\n00:01.000 --> 00:02.500 align:start\nHola\n\nid-2\n00:00:03.000 --> 00:00:04.000\nAdiós\n'
+    const subs = parseSrt(vtt)
+    assert.deepEqual(subs.map(s => [s.index, s.start, s.end, s.text]), [
+      [1, '00:00:01,000', '00:00:02,500', 'Hola'],
+      [2, '00:00:03,000', '00:00:04,000', 'Adiós'],
+    ])
+  })
+
+  it('numbers cues by position, whatever the file numbered them', () => {
+    const subs = parseSrt('7\n00:00:01,000 --> 00:00:02,000\nUno\n\n9\n00:00:03,000 --> 00:00:04,000\nDos\n')
+    assert.deepEqual(subs.map(s => s.index), [1, 2])
+  })
+
   it('keeps commas and quotes inside CSV cells', () => {
     const rows = parseCsvRows('a,"b,c","say ""hi"""\n')
     assert.deepEqual(rows, [['a', 'b,c', 'say "hi"']])
@@ -137,6 +151,13 @@ con dos líneas
   it('routes by extension when no hint is given', () => {
     assert.equal(parseContent('línea uno\nlínea dos', 'guion.txt').length, 2)
     assert.equal(parseContent('1\n00:00:01,000 --> 00:00:02,000\nHola', 'x.srt').length, 1)
+  })
+
+  it('reads pasted text, which has no extension, by what it looks like', () => {
+    const plain = parseContent('El cielo se rompe, antes del alba.\nMañana saldremos.', 'pasted')
+    assert.deepEqual(plain.map(s => s.text), ['El cielo se rompe, antes del alba.', 'Mañana saldremos.'])
+    assert.equal(parseContent('1\n00:00:01,000 --> 00:00:02,000\nHola', 'pasted')[0].text, 'Hola')
+    assert.equal(parseContent('00:00:01:00,00:00:02:00,Hola', 'pasted')[0].text, 'Hola')
   })
 
   it('renumbers from one', () => {

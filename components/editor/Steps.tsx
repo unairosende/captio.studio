@@ -15,7 +15,7 @@ import LangPicker from './LangPicker'
 import {
   CommentIcon, DeliverIcon, FileIcon, MicIcon, PanelLeftIcon, PropsIcon, ReviewIcon, TranslateIcon,
 } from './icons'
-import { ANY_FILE, langCode, useExport, useImport, useTranscribe, useTranslate } from './useJobs'
+import { ANY_FILE, NO_CUES_PASTED, langCode, useExport, useImport, useTranscribe, useTranslate } from './useJobs'
 
 export type Step = 'import' | 'transcribe' | 'translate' | 'deliver'
 /** What is not a step, because it never ends. Its controls are Panel.tsx. */
@@ -86,6 +86,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
 
   const [hint, setHint] = useState<ParseHint>('auto')
   const [paste, setPaste] = useState('')
+  const [pasteError, setPasteError] = useState(false)
   const [exportFmt, setExportFmt] = useState<SubtitleFormat>('srt')
   const [transcriptFmt, setTranscriptFmt] = useState<'docx' | 'txt'>('docx')
   const [allFmt, setAllFmt] = useState<'xlsx' | 'csv'>('xlsx')
@@ -135,9 +136,10 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
                   <button className="btn btn-quiet" data-cmd="Vaciar los cues" disabled={!hasSubs} onClick={() => { if (confirm('¿Vaciar todos los cues y sus traducciones?')) clearAll() }}>Vaciar</button>
                 </div>
                 <div>
-                  <textarea className="field" rows={4} value={paste} onChange={e => setPaste(e.target.value)} placeholder="O pega aquí SRT, VTT, CSV o texto…" spellCheck={false} />
+                  <textarea className="field" rows={4} value={paste} onChange={e => { setPaste(e.target.value); setPasteError(false) }} placeholder="O pega aquí SRT, VTT, CSV o texto…" spellCheck={false} />
                   <button className={`btn ${s.follows}`} data-cmd="Leer el texto pegado" disabled={!paste.trim()}
-                    onClick={() => { importJob.fromText(paste, hint); setPaste('') }}>Leer lo pegado</button>
+                    onClick={() => { if (importJob.fromText(paste, hint)) setPaste(''); else setPasteError(true) }}>Leer lo pegado</button>
+                  {pasteError && <div className={`${s.jobMsg} ${s.follows}`} data-tone="danger" role="alert">{NO_CUES_PASTED}</div>}
                 </div>
                 <div>
                   <label className="caps" htmlFor="hint">Formato</label>

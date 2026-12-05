@@ -35,17 +35,21 @@ export function parseSrt(text: string, fps: number = DEFAULT_FPS): Subtitle[] {
     .split(/\n\s*\n/)
     .map(block => {
       const lines = block.trim().split('\n')
-      if (lines.length < 2) return null
-      const index = parseInt(lines[0]) || 0
-      const arrow = lines[1].indexOf('-->')
-      if (arrow < 0) return null
-      const start = normalizeTc(lines[1].slice(0, arrow), fps)
-      const end = normalizeTc(lines[1].slice(arrow + 3), fps)
+      // Found, not assumed on line 2: a VTT cue may have no number above its timings,
+      // and its header, notes and styles have no timings at all.
+      const at = lines.findIndex(l => l.includes('-->'))
+      if (at < 0) return null
+      const [from, to] = lines[at].split('-->')
+      const start = normalizeTc(from, fps)
+      // VTT may follow the end time with cue settings: «00:00:02.000 align:start».
+      const end = normalizeTc(to.trim().split(/\s+/)[0], fps)
       // Strip styling tags; they are not round-tripped and break line-length checks.
-      const txt = lines.slice(2).join('\n').replace(/<[^>]+>/g, '').trim()
-      return txt ? { index, start, end, text: txt } : null
+      const txt = lines.slice(at + 1).join('\n').replace(/<[^>]+>/g, '').trim()
+      return txt ? { index: 0, start, end, text: txt } : null
     })
     .filter((s): s is Subtitle => s !== null)
+    // Numbered by position, as every cue list here is: a file's own numbers may skip or be missing.
+    .map((s, i) => ({ ...s, index: i + 1 }))
 }
 
 export function parseCsv(text: string, fps: number = DEFAULT_FPS): Subtitle[] {
@@ -87,8 +91,18 @@ export function parseTxt(text: string): Subtitle[] {
 export type ParseHint = 'auto' | 'srt' | 'csv' | 'txt'
 
 /**
- * Pick a parser from an explicit hint, falling back to the file extension and
- * finally to SRT.
+ * What text with no file name to go by is: subtitles when it has timings, a
+ * spreadsheet when its rows start with a timecode, otherwise one cue per line.
+ */
+function sniff(text: string): ParseHint {
+  if (text.includes('-->')) return 'srt'
+  const firstCells = text.trim().split('\n', 2).map(line => line.split(',')[0])
+  return firstCells.some(looksLikeTimecode) ? 'csv' : 'txt'
+}
+
+/**
+ * Pick a parser from an explicit hint, falling back to the file extension and,
+ * for pasted text with no extension, to what the text looks like.
  */
 export function parseContent(
   text: string,
@@ -96,8 +110,8 @@ export function parseContent(
   hint: ParseHint = 'auto',
   fps: number = DEFAULT_FPS,
 ): Subtitle[] {
-  const ext = (filename.split('.').pop() ?? '').toLowerCase()
-  const mode = hint !== 'auto' ? hint : ext
+  const ext = filename.includes('.') ? (filename.split('.').pop() ?? '').toLowerCase() : ''
+  const mode = hint !== 'auto' ? hint : ext || sniff(text)
   if (mode === 'csv') return parseCsv(text, fps)
   if (mode === 'txt') return parseTxt(text)
   return parseSrt(text, fps)
