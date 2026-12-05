@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 import { api, must } from '@/lib/api'
 import { decodeAudio } from '@/lib/audio/decode'
-import { resolveLanguage } from '@/lib/lang'
+import { langLabel, resolveLanguage } from '@/lib/lang'
 import { TRANSLATION_BATCH, TRANSLATION_PAUSE_MS } from '@/lib/providers'
 import { loadMedia } from '@/lib/timeline/playhead'
 import { MAX_UPLOAD_BYTES } from '@/lib/upload'
@@ -42,9 +42,9 @@ export function langCode(lang: string): string {
   return resolveLanguage(lang)?.code.toUpperCase() ?? lang.slice(0, 2).toUpperCase()
 }
 
-/** The source, which may not have been named yet: then it is just "original". */
+/** The source by its language, «Castellano»; just "original" while nobody, the transcriber included, has named it. */
 export function sourceLabel(srcLang: string): string {
-  return srcLang === 'Auto-detect' ? 'original' : `${langCode(srcLang)} · original`
+  return srcLang === 'Auto-detect' ? 'original' : langLabel(srcLang)
 }
 
 /**
@@ -211,7 +211,7 @@ export function useTranscribe() {
    * and is asked for one. The language is the sequence's own, when it has one.
    */
   async function start() {
-    const { settings, srcLang, playback, setTranscribeJob, setMediaId, loadSubtitles } = useSubtitleStore.getState()
+    const { settings, srcLang, playback, setTranscribeJob, setMediaId, loadSubtitles, setSrcLang } = useSubtitleStore.getState()
     const glossary = termsInForce(useSubtitleStore.getState())
     const file = playback?.file
     if (!file) return
@@ -264,6 +264,10 @@ export function useTranscribe() {
       const segs = (data.segments as Subtitle[] | undefined) ?? []
       if (!segs.length) throw new Error('No se encontró voz — puede que el archivo esté en silencio')
       loadSubtitles(segs)
+      // Left to detect, the language is now known: the sequence keeps it, so the source tab, the
+      // translation prompts and the client's link all name it. A language somebody chose is never overruled.
+      const detected = srcLang === 'Auto-detect' ? resolveLanguage(String(data.language ?? '')) : null
+      if (detected) setSrcLang(detected.name)
       setTranscribeJob({ running: false, message: `${segs.length} cues transcritos`, error: null })
     } catch (e: unknown) {
       setTranscribeJob({ running: false, error: e instanceof Error ? e.message : 'Error', message: '' })

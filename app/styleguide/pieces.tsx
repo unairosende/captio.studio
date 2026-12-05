@@ -249,7 +249,7 @@ export function Pieces() {
       >
         {st => (
           <div className="tabs" role="tablist">
-            <button className="tab" role="tab" aria-selected={st !== 'activo'}><span>ES · original</span></button>
+            <button className="tab" role="tab" aria-selected={st !== 'activo'}><span>Castellano</span></button>
             <button className="tab" role="tab" {...(st === 'error' ? { 'data-qc': 'danger' } : st === 'activo' ? { 'aria-selected': true } : at(st))}>
               <span>EN</span><span className="tab-dot" /><span className="tab-x">×</span>
             </button>

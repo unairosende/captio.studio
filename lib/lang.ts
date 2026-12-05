@@ -57,7 +57,12 @@ function names(): Map<string, string> {
  */
 export function resolveLanguage(input: string): { name: string; code: string } | null {
   const key = fold(input)
-  const code = names().get(key) ?? (ISO_639_1.includes(key) ? key : undefined)
+  let code = names().get(key) ?? (ISO_639_1.includes(key) ? key : undefined)
+  // ISO 639-3 — 'spa', as a transcriber may report it — is the same language under its longer code.
+  if (!code && /^[a-z]{3}$/.test(key)) {
+    const short = Intl.getCanonicalLocales(key)[0]
+    if (ISO_639_1.includes(short)) code = short
+  }
   if (!code) return null
   // A language saved under its old name keeps it, so one sequence never holds 'Chinese' and 'Chinese (Simplified)'.
   const saved = Object.keys(LANG_CODES).find(name => LANG_CODES[name].toLowerCase() === code)

@@ -17,6 +17,13 @@ describe('a language as somebody types it', () => {
     assert.deepEqual(resolveLanguage(' fr '), { name: 'French', code: 'fr' })
   })
 
+  it('reads the three-letter codes a transcriber may report', () => {
+    assert.deepEqual(resolveLanguage('spa'), { name: 'Spanish', code: 'es' })
+    assert.deepEqual(resolveLanguage('eng'), { name: 'English', code: 'en' })
+    assert.deepEqual(resolveLanguage('cat'), { name: 'Catalan', code: 'ca' })
+    assert.equal(resolveLanguage('xyz'), null)
+  })
+
   it('keeps the name a language was already saved with', () => {
     assert.deepEqual(resolveLanguage('chino'), { name: 'Chinese (Simplified)', code: 'zh' })
   })

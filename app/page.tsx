@@ -109,7 +109,7 @@ export default function LandingPage() {
           <div className="cue-tabs">
             <span className="cue-n">#</span>
             <span>in · out</span>
-            <span className="tab" aria-selected="true"><span>ES · original</span></span>
+            <span className="tab" aria-selected="true"><span>Castellano</span></span>
             <span className="tab"><span>EN</span></span>
           </div>
           {SAMPLE.map(c => (
