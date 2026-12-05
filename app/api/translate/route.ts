@@ -237,7 +237,8 @@ interface Body {
   maxChars?: number | null
   glossary?: GlossaryEntry[]
   extraInstructions?: string
-  previousContext?: string[]
+  /** Untrusted like the rest: the prompt builder caps and clamps them. */
+  corrections?: { source: string; translation: string }[]
   sequenceId?: string
   /** The upload this work came from, when it was transcribed rather than imported. */
   mediaId?: string
@@ -384,7 +385,7 @@ export async function POST(req: NextRequest) {
         maxLines,
         glossary: body.glossary,
         extraInstructions: body.extraInstructions,
-        previousContext: body.previousContext,
+        corrections: body.corrections,
       })
   } else {
     return NextResponse.json({ error: 'unknown task' }, { status: 400 })

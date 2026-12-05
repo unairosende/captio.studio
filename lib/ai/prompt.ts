@@ -22,8 +22,8 @@ export interface TranslationRequest {
   maxLines?: number
   glossary?: GlossaryEntry[]
   extraInstructions?: string
-  /** Already-translated cues, for terminology consistency across batches. */
-  previousContext?: string[]
+  /** Lines like these, as the team corrected their translation before. See `correctionsLike`. */
+  corrections?: { source: string; translation: string }[]
 }
 
 /**
@@ -122,6 +122,22 @@ function instructionBlock(heading: string, text?: string): string[] {
 const clean = (v: unknown): string =>
   typeof v === 'string' ? v.trim().slice(0, MAX_GLOSSARY_CHARS) : ''
 
+/** The client picks these, so they are bounded like everything else it sends: a dozen, each clamped like a term. */
+const MAX_CORRECTIONS = 12
+
+function correctionExamples(pairs: TranslationRequest['corrections']): string[] {
+  const used = (Array.isArray(pairs) ? pairs : [])
+    .slice(0, MAX_CORRECTIONS)
+    .map(p => ({ source: clean(p?.source), translation: clean(p?.translation) }))
+    .filter(p => p.source && p.translation)
+  if (!used.length) return []
+  return [
+    "TEAM CORRECTIONS (similar lines from this client's earlier work, with the translation the team corrected them to — where the same words or phrasing appear, translate them the same way; never copy a correction onto a subtitle it does not translate):",
+    ...used.map(p => `• ${JSON.stringify(p.source)} → ${JSON.stringify(p.translation)}`),
+    '',
+  ]
+}
+
 function glossaryRules(entries: GlossaryEntry[] = []): string[] {
   const used = entries
     .slice(0, MAX_GLOSSARY_ENTRIES)
@@ -184,18 +200,13 @@ export function buildTranslationPrompt(req: TranslationRequest): string {
     '• Keep proper names, brand names, and technical terms exactly as in the source',
     '• Maintain consistent terminology throughout',
     '',
+    // Before the glossary, which overrides every rule above it — a correction included.
+    ...correctionExamples(req.corrections),
     ...glossaryRules(req.glossary),
     ...instructionBlock(
       'ADDITIONAL INSTRUCTIONS (apply to every subtitle):',
       req.extraInstructions,
     ),
-    ...(req.previousContext?.length
-      ? [
-          'PREVIOUS SUBTITLES (already translated — use for terminology consistency):',
-          req.previousContext.join('\n'),
-          '',
-        ]
-      : []),
     returnLine(items.length, 'translation'),
     '',
     'SOURCE:',

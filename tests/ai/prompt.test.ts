@@ -101,17 +101,28 @@ describe('buildTranslationPrompt', () => {
     const p = buildTranslationPrompt(base)
     assert.doesNotMatch(p, /GLOSSARY/)
     assert.doesNotMatch(p, /ADDITIONAL INSTRUCTIONS/)
-    assert.doesNotMatch(p, /PREVIOUS SUBTITLES/)
+    assert.doesNotMatch(p, /TEAM CORRECTIONS/)
   })
 
-  it('passes through extra instructions and prior context', () => {
+  it('passes through extra instructions and the team\'s corrections', () => {
     const p = buildTranslationPrompt({
       ...base,
       extraInstructions: 'Tutea al espectador',
-      previousContext: ['Previously translated line'],
+      corrections: [{ source: 'el hielo se rompe antes de que amanezca', translation: 'The ice cracks before dawn.' }],
+      glossary: [{ term: 'Nuka', translation: '' }],
     })
     assert.match(p, /Tutea al espectador/)
-    assert.match(p, /Previously translated line/)
+    assert.match(p, /"el hielo se rompe antes de que amanezca" → "The ice cracks before dawn\."/)
+    // Before the glossary, which overrides every rule above it.
+    assert.ok(p.indexOf('TEAM CORRECTIONS') < p.indexOf('GLOSSARY'))
+  })
+
+  it('bounds the corrections the caller sends, as it bounds the glossary', () => {
+    const many = Array.from({ length: 50 }, (_, i) => ({ source: `line ${i} ${'x'.repeat(900)}`, translation: 'y'.repeat(900) }))
+    const p = buildTranslationPrompt({ ...base, corrections: [...many, { source: 'no translation' } as never] })
+    const lines = p.split('\n').filter(l => l.startsWith('• "line '))
+    assert.equal(lines.length, 12)
+    assert.ok(!lines.some(l => l.length > 500), 'no correction should carry an essay')
   })
 
   it('bounds the prose the caller writes, as it bounds the glossary', () => {

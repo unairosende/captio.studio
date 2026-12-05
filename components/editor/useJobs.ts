@@ -13,6 +13,7 @@ import {
   type ParseHint,
   type SubtitleFormat,
   bomFor,
+  correctionsLike,
   finalSubs,
   formatSubs,
   parseContent,
@@ -129,6 +130,8 @@ export function useTranslate() {
       if (text !== undefined) translated.set(s.index, { ...s, text, machine: text })
     }
     const todo = subtitles.filter(s => !translated.has(s.index))
+    // The rest still go to the model, with the corrected lines that most resemble each batch as examples.
+    const like = correctionsLike(remembered)
 
     for (let i = 0; i < todo.length; i += BATCH) {
       if (i > 0) {
@@ -162,6 +165,7 @@ export function useTranslate() {
             mediaId,
             // Sent with every batch: each request is its own conversation.
             glossary,
+            corrections: like(batch.map(s => s.text)),
           }),
         })
         if (data.error) throw new Error(data.error)

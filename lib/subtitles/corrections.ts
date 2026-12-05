@@ -157,3 +157,38 @@ export function recall(memory: Readonly<Record<string, string>>, line: string): 
   const key = memoryKey(line)
   return key && Object.hasOwn(memory, key) ? memory[key] : undefined
 }
+
+/** A line's words for comparing it with another: three letters or more, so «de» and «la» make no two lines alike. */
+const words = (line: string): Set<string> =>
+  new Set(fold(line).split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3))
+
+/**
+ * Corrected lines that resemble the ones about to be translated, as examples.
+ *
+ * An identical line is recalled whole; a similar one — «antes del alba» against
+ * a remembered «antes de que amanezca» — still goes to the model, and these
+ * show it how the team left its neighbours. Likeness is the words two lines
+ * share over all the words in either, at least `min`; the closest `limit`
+ * across the batch, each once. Built once per translation and asked once per
+ * batch, since the memory is the same for every batch.
+ */
+export function correctionsLike(memory: Readonly<Record<string, string>>, { limit = 12, min = 0.4 } = {}) {
+  const remembered = Object.keys(memory).map(source => ({ source, words: words(source) }))
+  return (lines: readonly string[]): { source: string; translation: string }[] => {
+    const best = new Map<string, number>()
+    for (const line of lines) {
+      const mine = words(line)
+      if (!mine.size) continue
+      for (const r of remembered) {
+        let shared = 0
+        for (const w of mine) if (r.words.has(w)) shared++
+        const score = shared / (mine.size + r.words.size - shared)
+        if (score >= min && score > (best.get(r.source) ?? 0)) best.set(r.source, score)
+      }
+    }
+    return [...best]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit)
+      .map(([source]) => ({ source, translation: memory[source] }))
+  }
+}

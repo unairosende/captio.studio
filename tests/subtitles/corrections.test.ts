@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 
 import {
   correctedTranslations,
+  correctionsLike,
   recall,
   substitutions,
   suggestVariants,
@@ -92,5 +93,34 @@ describe('the translation memory', () => {
       { subtitles, translation: [cue(1, 'Welcome to our winery.', 'Welcome to the cellar.')] },
     ])
     assert.equal(recall(memory, 'Bienvenidos a la bodega.'), 'Welcome to our winery.')
+  })
+})
+
+describe('corrections like the lines being translated', () => {
+  const memory = {
+    'el hielo se rompe antes de que amanezca': 'The ice cracks before dawn.',
+    'nadie sale del campamento': 'Nobody leaves camp.',
+    'vuelve siempre': 'He always comes back.',
+  }
+
+  it('finds a corrected line that shares most of its words', () => {
+    assert.deepEqual(correctionsLike(memory)(['El hielo se rompe antes del alba.']), [
+      { source: 'el hielo se rompe antes de que amanezca', translation: 'The ice cracks before dawn.' },
+    ])
+  })
+
+  it('leaves out lines that only share a word, or only the short ones', () => {
+    assert.deepEqual(correctionsLike(memory)(['El campamento de verano está lejos de aquí.']), [])
+    assert.deepEqual(correctionsLike(memory)(['de la que se']), [])
+  })
+
+  it('offers each correction once, closest first, and no more than asked', () => {
+    const like = correctionsLike(memory, { limit: 2 })
+    const found = like(['Nadie sale del campamento hoy.', 'Vuelve siempre, siempre.', 'Nadie sale del campamento.'])
+    assert.deepEqual(found.map(f => f.source), ['nadie sale del campamento', 'vuelve siempre'])
+  })
+
+  it('has nothing to offer from an empty memory', () => {
+    assert.deepEqual(correctionsLike({})(['El hielo se rompe.']), [])
   })
 })
