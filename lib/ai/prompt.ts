@@ -113,6 +113,21 @@ const MAX_INSTRUCTION_CHARS = 2_000
 /** How long one review note may be. A sentence, not a paragraph. */
 const MAX_NOTE_CHARS = 240
 
+/**
+ * The language review notes are written in: the interface's, whatever the
+ * subtitles are in. Left unsaid, the model picked one — Catalan notes for a
+ * Catalan track, English ones for a Spanish original — so the same panel
+ * spoke a different language from one review to the next.
+ *
+ * A rule among the others was not enough: the cues pulled harder, and Catalan
+ * tracks kept getting Catalan notes. What held, measured against Gemini, was
+ * all three of: the role says it, the note's shape is given in Spanish, and
+ * the order is repeated after the cues, the last thing read before replying.
+ * A finished example sentence held too, but was copied into every note.
+ */
+const NOTE_LANG = 'Spanish'
+const NOTE_SHAPE = '<una frase en español, del tipo: «…» está mal porque …; debería ser «…»>'
+
 /** A prose section, clamped, or nothing at all when there is no prose. */
 function instructionBlock(heading: string, text?: string): string[] {
   const trimmed = (text ?? '').trim().slice(0, MAX_INSTRUCTION_CHARS)
@@ -386,7 +401,7 @@ export function buildReviewPrompt(req: {
   const from = req.sourceLang && req.sourceLang !== 'Auto-detect' ? ` from ${req.sourceLang}` : ''
 
   return [
-    `You are a senior subtitle reviewer. Read these subtitles translated${from} into ${req.lang} against their source and report only what is wrong.`,
+    `You are a senior subtitle reviewer who writes every report in ${NOTE_LANG}. Read these subtitles translated${from} into ${req.lang} against their source and report only what is wrong.`,
     '',
     'WHAT TO REPORT:',
     '• Text duplicated across two subtitles — the end of one repeated at the start of the next',
@@ -415,14 +430,14 @@ export function buildReviewPrompt(req: {
     // object, so there is no arithmetic left to get wrong.
     '• Every note must quote the exact words it is about, copied character for character from that subtitle\'s "translation"',
     '• "cue" is the "n" of the subtitle you quoted. Do not report a note against any other number',
-    `• Each note is one sentence, under ${MAX_NOTE_CHARS} characters, naming what is wrong and what it should be`,
+    `• Each note is one sentence in ${NOTE_LANG}, under ${MAX_NOTE_CHARS} characters, naming what is wrong and what it should be`,
     '• "level" is "error" when the meaning is wrong, "warn" when it reads badly but says the right thing',
     // What lets the panel apply a note with one click. Only the quoted span
     // changes, so a fix can never rewrite the rest of the line by accident.
-    '• "quote" is those exact words; "fix" is what they should read instead, in the same language — an empty string when they should simply go',
+    '• "quote" is those exact words; "fix" is what they should read instead, in the subtitle\'s language — an empty string when they should simply go',
     '',
     ...glossaryRules(req.glossary),
-    'Return ONLY a JSON array of objects, each {"cue": <n>, "level": "error"|"warn", "note": "<text>", "quote": "<the exact words>", "fix": "<what they should be>"}. No markdown, no commentary.',
+    `Return ONLY a JSON array of objects, each {"cue": <n>, "level": "error"|"warn", "note": "${NOTE_SHAPE}", "quote": "<the exact words>", "fix": "<what they should be>"}. No markdown, no commentary.`,
     '',
     // One object per subtitle rather than three arrays to be read in step.
     // Parallel arrays made the model count, and it counted wrong: a fault in
@@ -437,6 +452,9 @@ export function buildReviewPrompt(req: {
         translation: req.cues[i] ?? '',
       })),
     ),
+    '',
+    // Last, after the cues: see NOTE_LANG.
+    `Write every "note" in ${NOTE_LANG}, whatever language the subtitles are in.`,
   ].join('\n')
 }
 
@@ -458,7 +476,7 @@ export function buildProofreadPrompt(req: {
   const spoken = req.lang && req.lang !== 'Auto-detect' ? ` in ${req.lang}` : ''
 
   return [
-    `You are a senior subtitle proofreader. These subtitles were transcribed from speech${spoken}. Read them and report only what is wrong.`,
+    `You are a senior subtitle proofreader who writes every report in ${NOTE_LANG}. These subtitles were transcribed from speech${spoken}. Read them and report only what is wrong.`,
     '',
     'WHAT TO REPORT:',
     '• A word that was almost certainly misheard — it makes no sense where it stands, and a word that sounds like it would',
@@ -479,15 +497,17 @@ export function buildProofreadPrompt(req: {
     '• At most one note per subtitle',
     '• Every note must quote the exact words it is about, copied character for character from that subtitle\'s "text"',
     '• "cue" is the "n" of the subtitle you quoted. Do not report a note against any other number',
-    `• Each note is one sentence, under ${MAX_NOTE_CHARS} characters, naming what is wrong and what it should be`,
+    `• Each note is one sentence in ${NOTE_LANG}, under ${MAX_NOTE_CHARS} characters, naming what is wrong and what it should be`,
     '• "level" is "error" when a word is wrong — misheard, misspelt, a name altered — and "warn" when it only reads badly',
-    '• "quote" is those exact words; "fix" is what they should read instead, in the same language — an empty string when they should simply go',
+    '• "quote" is those exact words; "fix" is what they should read instead, in the subtitle\'s language — an empty string when they should simply go',
     '',
     ...glossarySpelling(req.glossary),
-    'Return ONLY a JSON array of objects, each {"cue": <n>, "level": "error"|"warn", "note": "<text>", "quote": "<the exact words>", "fix": "<what they should be>"}. No markdown, no commentary.',
+    `Return ONLY a JSON array of objects, each {"cue": <n>, "level": "error"|"warn", "note": "${NOTE_SHAPE}", "quote": "<the exact words>", "fix": "<what they should be>"}. No markdown, no commentary.`,
     '',
     'SUBTITLES:',
     JSON.stringify(req.numbers.map((n, i) => ({ n, text: req.cues[i] ?? '' }))),
+    '',
+    `Write every "note" in ${NOTE_LANG}, whatever language the subtitles are in.`,
   ].join('\n')
 }
 

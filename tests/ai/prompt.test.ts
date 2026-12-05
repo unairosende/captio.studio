@@ -413,6 +413,18 @@ describe('parseReviewResponse', () => {
     ])
   })
 
+  it('writes notes in the interface\'s language, whatever the subtitles are in', () => {
+    for (const p of [
+      buildReviewPrompt({ cues: ['a'], sourceTexts: ['b'], numbers: [1], lang: 'Catalan' }),
+      buildProofreadPrompt({ cues: ['a'], numbers: [1], lang: 'English' }),
+    ]) {
+      // In the role and in the reply's shape: a rule among the others lost to the cues' language.
+      assert.match(p, /who writes every report in Spanish/)
+      assert.match(p, /"note": "<una frase en español/)
+      assert.match(p, /Write every "note" in Spanish, whatever language the subtitles are in\.$/)
+    }
+  })
+
   it('asks for the words and their fix', () => {
     assert.match(buildReviewPrompt({ cues: ['a'], sourceTexts: ['b'], numbers: [1], lang: 'Catalan' }), /"quote": "<the exact words>", "fix"/)
   })
