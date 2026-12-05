@@ -1,6 +1,8 @@
 'use client'
 
-import { useRef, useState, type DragEvent } from 'react'
+import { useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
+
+import { dropImport, fetchImport, parseStoredImport, readStoredImport, subscribeImport } from '@/lib/portalImport'
 
 import s from './editor.module.css'
 import { ANY_FILE, NO_CUES_PASTED, useImport } from './useJobs'
@@ -28,6 +30,26 @@ export default function Intake({ onMore }: {
     if (!f) return
     setError(importJob.any(f) ? null : `${f.name} no es un vídeo, un audio ni un archivo de subtítulos o texto.`)
   }
+
+  // A video sent from a Frame.io portal through /importar, waiting in this tab.
+  const portal = parseStoredImport(useSyncExternalStore(subscribeImport, readStoredImport, () => ''))
+  const [progress, setProgress] = useState<number | null | undefined>(undefined)
+  const busy = progress !== undefined
+
+  const bring = async () => {
+    if (!portal) return
+    setError(null)
+    setProgress(null)
+    try {
+      const file = await fetchImport(portal, setProgress)
+      dropImport()
+      take(file)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se ha podido descargar el vídeo.')
+    } finally {
+      setProgress(undefined)
+    }
+  }
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
     setOver(false)
@@ -44,6 +66,17 @@ export default function Intake({ onMore }: {
       >
         <div className={s.intakeBody}>
           <h2>Importa el material</h2>
+          {portal && (
+            <div className="card">
+              <span className="caps">Vídeo de Frame.io</span>
+              <div className={s.file}>{portal.name}</div>
+              <div className={`${s.chips} ${s.follows}`}>
+                <button className="btn btn-primary" aria-busy={busy || undefined} onClick={() => void bring()}>Importar</button>
+                <button className="btn btn-quiet" disabled={busy} onClick={() => { setError(null); dropImport() }}>Descartar</button>
+              </div>
+              {busy && <div className={`${s.hint} ${s.follows}`}>{progress === null ? 'Descargando de Frame.io…' : `Descargando de Frame.io… ${progress} %`}</div>}
+            </div>
+          )}
           <input ref={fileRef} type="file" accept={ANY_FILE} hidden
             onChange={e => { take(e.target.files?.[0]); e.target.value = '' }} />
           <button type="button" className={`${s.drop} ${s.dropLarge}`} data-over={over || undefined} onClick={() => fileRef.current?.click()}>

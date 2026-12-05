@@ -1,0 +1,7 @@
+.page { display: grid; place-items: center; min-height: 100dvh; padding: var(--sp-6); }
+.box { display: grid; gap: var(--sp-2); width: min(100%, 480px); }
+.box p { margin: 0; }
+.name { font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink-2); overflow-wrap: anywhere; }
+.list { display: grid; max-height: 50vh; overflow-y: auto; }
+.list :global(.row) { width: 100%; background: transparent; text-align: left; cursor: pointer; }
+.hint { font-size: var(--fs-sm); color: var(--ink-3); }
