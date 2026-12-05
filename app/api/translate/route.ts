@@ -474,7 +474,7 @@ export async function POST(req: NextRequest) {
 
     const parse = (text: string, s: Slice): (string | ReviewNote)[] =>
       notes
-        ? parseReviewResponse(text, s.numbers)
+        ? parseReviewResponse(text, s.numbers, s.cues)
         : parseTranslationResponse(text, s.numbers, s.cues)
 
     const answer = await askInHalves(

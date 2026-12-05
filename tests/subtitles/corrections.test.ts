@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  applyFix,
   correctedTranslations,
   correctionsLike,
   recall,
@@ -122,5 +123,29 @@ describe('corrections like the lines being translated', () => {
 
   it('has nothing to offer from an empty memory', () => {
     assert.deepEqual(correctionsLike({})(['El hielo se rompe.']), [])
+  })
+})
+
+describe('applyFix', () => {
+  it('replaces the quoted words and nothing else', () => {
+    assert.equal(applyFix('Hi havia\nquatrecentes persones', 'quatrecentes', 'quatre-centes'), 'Hi havia\nquatre-centes persones')
+  })
+
+  it('removes words without leaving a double space or an empty line', () => {
+    assert.equal(applyFix('Lo embotellamos aquí aquí\nen la bodega', ' aquí', ''), 'Lo embotellamos aquí\nen la bodega')
+    assert.equal(applyFix('ya está\nen el 19', 'ya está', ''), 'en el 19')
+  })
+
+  it('has nothing to apply once the words are gone', () => {
+    assert.equal(applyFix('quatre-centes', 'quatrecentes', 'quatre-centes'), null)
+  })
+
+  it('does not apply twice a fix that keeps the quote inside it', () => {
+    assert.equal(applyFix('la Reserva de la Familia', 'Reserva', 'Reserva de la Familia'), null)
+    assert.equal(applyFix('la Reserva', 'Reserva', 'Reserva de la Familia'), 'la Reserva de la Familia')
+  })
+
+  it('treats $ in the fix as text', () => {
+    assert.equal(applyFix('cuesta 5', '5', "5 $'"), "cuesta 5 $'")
   })
 })

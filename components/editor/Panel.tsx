@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 
 import CommentsPanel from '@/components/comments/CommentsPanel'
-import { qcFor, qcTrack, wordDiff } from '@/lib/subtitles'
+import { applyFix, qcFor, qcTrack, wordDiff } from '@/lib/subtitles'
 import { termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
@@ -39,7 +39,7 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
   const {
     subtitles, translations, backTranslations, reviewNotes, activeTab, settings, allowRephrase, glossary, client, comments, sequenceId,
     selected, select, playback, translateJob, reviewJob, backTranslateJob, transcribeJob,
-    setAllowRephrase, setGlossary, setComments, clearReviewNotes,
+    setAllowRephrase, setGlossary, setComments, clearReviewNotes, pushUndo, updateSource, updateSubtitle,
   } = useSubtitleStore()
   const passes = usePasses()
   const translate = useTranslate()
@@ -114,6 +114,20 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
   }
   const tone = (st?: string) => (st === 'error' ? 'danger' : st === 'warn' ? 'warn' : undefined)
 
+  /** What a note's fix would make of its cue, or null when there is nothing to apply. */
+  const fixed = (n: NonNullable<typeof notes>[number]) => {
+    const text = track.find(c => c.index === n.cue)?.text
+    return text === undefined || n.quote === undefined || n.fix === undefined ? null : applyFix(text, n.quote, n.fix)
+  }
+  // One undo step per note. The note stays: once applied its words are gone and
+  // the button with them, and undoing brings both back.
+  const applyNote = (index: number, text: string) => {
+    pushUndo()
+    if (isSource) updateSource(index, text)
+    else updateSubtitle(activeTab, index, text)
+    goTo(index)
+  }
+
   const review = () => { onOpen('review'); void passes.review() }
   const backTranslate = () => { onOpen('review'); void passes.backTranslate() }
 
@@ -175,11 +189,20 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
                 {notes.length === 0
                   ? <div className={s.hint}>{isSource ? 'Nada que señalar en el original.' : 'Nada que señalar: nada contradice el original.'}</div>
                   : <div className={s.notes}>
-                      {notes.map(n => (
-                        <button key={n.cue} className={s.note} aria-current={selected === n.cue} onClick={() => goTo(n.cue)}>
-                          <b data-level={n.level}>#{n.cue}</b><span>{n.note}</span>
-                        </button>
-                      ))}
+                      {notes.map(n => {
+                        const text = fixed(n)
+                        return (
+                          <div key={n.cue} className={s.noteRow}>
+                            <button className={s.note} aria-current={selected === n.cue} onClick={() => goTo(n.cue)}>
+                              <b data-level={n.level}>#{n.cue}</b><span>{n.note}</span>
+                            </button>
+                            {text !== null && (
+                              <button className="btn btn-quiet" title={n.fix ? `«${n.quote}» → «${n.fix}»` : `Quitar «${n.quote}»`}
+                                onClick={() => applyNote(n.cue, text)}>Aplicar</button>
+                            )}
+                          </div>
+                        )
+                      })}
                     </div>}
                 <div className={s.chips}>
                   {notes.length > 0 && <button className="btn btn-quiet" aria-pressed={filter === 'noted'} onClick={() => onFilter(filter === 'noted' ? null : 'noted')}>{filter === 'noted' ? 'Ver todos' : 'Solo estos'}</button>}

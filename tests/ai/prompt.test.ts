@@ -342,29 +342,32 @@ describe('buildRevisionPrompt on the original', () => {
 
 describe('parseReviewResponse', () => {
   const batch = [17, 18, 19]
+  const texts = ['No ho va fer', 'quatrecentes persones', 'transcorre el temps']
 
   it('reads notes and keeps the cue numbers they name', () => {
     const notes = parseReviewResponse(
       '[{"cue":17,"level":"error","note":"The meaning is inverted."}]',
       batch,
+      texts,
     )
     assert.deepEqual(notes, [{ cue: 17, level: 'error', note: 'The meaning is inverted.' }])
   })
 
   it('accepts an empty review', () => {
-    assert.deepEqual(parseReviewResponse('[]', batch), [])
+    assert.deepEqual(parseReviewResponse('[]', batch, texts), [])
   })
 
   it('drops a note about a cue this batch does not contain', () => {
     // It would otherwise be shown beside whatever cue 84 happens to be, and
     // send somebody to correct a line that is already right.
-    assert.deepEqual(parseReviewResponse('[{"cue":84,"level":"error","note":"x"}]', batch), [])
+    assert.deepEqual(parseReviewResponse('[{"cue":84,"level":"error","note":"x"}]', batch, texts), [])
   })
 
   it('keeps one note per cue', () => {
     const notes = parseReviewResponse(
       '[{"cue":17,"level":"warn","note":"first"},{"cue":17,"level":"error","note":"second"}]',
       batch,
+      texts,
     )
     assert.equal(notes.length, 1)
     assert.equal(notes[0].note, 'first')
@@ -372,11 +375,13 @@ describe('parseReviewResponse', () => {
 
   it('clamps a note to a sentence and an unknown level to a warning', () => {
     const notes = parseReviewResponse(
-      JSON.stringify([{ cue: 18, level: 'catastrophic', note: 'z'.repeat(9_000) }]),
+      JSON.stringify([{ cue: 18, level: 'catastrophic', note: 'z'.repeat(9_000), quote: 'quatrecentes', fix: 'z'.repeat(9_000) }]),
       batch,
+      texts,
     )
     assert.equal(notes[0].level, 'warn')
     assert.ok(notes[0].note.length <= 240, `got ${notes[0].note.length}`)
+    assert.ok(notes[0].fix!.length <= 240, `got ${notes[0].fix!.length}`)
   })
 
   it('drops the unusable entries and keeps the rest', () => {
@@ -386,12 +391,34 @@ describe('parseReviewResponse', () => {
     const notes = parseReviewResponse(
       '[null,{"cue":"17","note":"not a number"},{"cue":19,"note":"   "},{"cue":18,"level":"error","note":"real"}]',
       batch,
+      texts,
     )
     assert.deepEqual(notes, [{ cue: 18, level: 'error', note: 'real' }])
   })
 
+  it('keeps a fix only for words the cue really contains', () => {
+    const notes = parseReviewResponse(
+      JSON.stringify([
+        { cue: 18, level: 'error', note: 'Calc.', quote: 'quatrecentes', fix: 'quatre-centes' },
+        { cue: 19, level: 'warn', note: 'Invented.', quote: 'transcórrer', fix: 'x' },
+        { cue: 17, level: 'warn', note: 'No-op.', quote: 'fer', fix: 'fer' },
+      ]),
+      batch,
+      texts,
+    )
+    assert.deepEqual(notes, [
+      { cue: 18, level: 'error', note: 'Calc.', quote: 'quatrecentes', fix: 'quatre-centes' },
+      { cue: 19, level: 'warn', note: 'Invented.' },
+      { cue: 17, level: 'warn', note: 'No-op.' },
+    ])
+  })
+
+  it('asks for the words and their fix', () => {
+    assert.match(buildReviewPrompt({ cues: ['a'], sourceTexts: ['b'], numbers: [1], lang: 'Catalan' }), /"quote": "<the exact words>", "fix"/)
+  })
+
   it('refuses a reply that is not an array at all', () => {
-    assert.throws(() => parseReviewResponse('nonsense', batch), TranslationFormatError)
-    assert.throws(() => parseReviewResponse('{"cue":17}', batch), TranslationFormatError)
+    assert.throws(() => parseReviewResponse('nonsense', batch, texts), TranslationFormatError)
+    assert.throws(() => parseReviewResponse('{"cue":17}', batch, texts), TranslationFormatError)
   })
 })

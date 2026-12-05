@@ -336,6 +336,8 @@
 .section :global(.caps) { display: flex; justify-content: space-between; align-items: baseline; }
 
 .notes { display: grid; gap: 2px; max-height: 320px; overflow-y: auto; font-size: var(--fs-sm); }
+.noteRow { display: flex; align-items: flex-start; gap: var(--sp-1); }
+.noteRow > :global(.btn) { flex: none; }
 .note {
   display: flex;
   gap: var(--sp-2);

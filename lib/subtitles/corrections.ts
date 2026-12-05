@@ -192,3 +192,23 @@ export function correctionsLike(memory: Readonly<Record<string, string>>, { limi
       .map(([source]) => ({ source, translation: memory[source] }))
   }
 }
+
+/**
+ * `text` with a reviewer's `quote` replaced by `fix`, or null when there is
+ * nothing to apply: the words are no longer there, or the fix is already in.
+ *
+ * Only the first occurrence changes, the one the note was written about.
+ * Removing words can leave two spaces or an empty line behind; both go.
+ */
+export function applyFix(text: string, quote: string, fix: string): string | null {
+  if (!quote || !text.includes(quote)) return null
+  // A fix that keeps the quote inside it would apply again on every click.
+  if (fix.includes(quote) && text.includes(fix)) return null
+  const out = text
+    .replace(quote, () => fix)
+    .split('\n')
+    .map(line => line.replace(/[ \t]{2,}/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n')
+  return out === text ? null : out
+}

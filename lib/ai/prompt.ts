@@ -417,9 +417,12 @@ export function buildReviewPrompt(req: {
     '• "cue" is the "n" of the subtitle you quoted. Do not report a note against any other number',
     `• Each note is one sentence, under ${MAX_NOTE_CHARS} characters, naming what is wrong and what it should be`,
     '• "level" is "error" when the meaning is wrong, "warn" when it reads badly but says the right thing',
+    // What lets the panel apply a note with one click. Only the quoted span
+    // changes, so a fix can never rewrite the rest of the line by accident.
+    '• "quote" is those exact words; "fix" is what they should read instead, in the same language — an empty string when they should simply go',
     '',
     ...glossaryRules(req.glossary),
-    'Return ONLY a JSON array of objects, each {"cue": <n>, "level": "error"|"warn", "note": "<text>"}. No markdown, no commentary.',
+    'Return ONLY a JSON array of objects, each {"cue": <n>, "level": "error"|"warn", "note": "<text>", "quote": "<the exact words>", "fix": "<what they should be>"}. No markdown, no commentary.',
     '',
     // One object per subtitle rather than three arrays to be read in step.
     // Parallel arrays made the model count, and it counted wrong: a fault in
@@ -478,9 +481,10 @@ export function buildProofreadPrompt(req: {
     '• "cue" is the "n" of the subtitle you quoted. Do not report a note against any other number',
     `• Each note is one sentence, under ${MAX_NOTE_CHARS} characters, naming what is wrong and what it should be`,
     '• "level" is "error" when a word is wrong — misheard, misspelt, a name altered — and "warn" when it only reads badly',
+    '• "quote" is those exact words; "fix" is what they should read instead, in the same language — an empty string when they should simply go',
     '',
     ...glossarySpelling(req.glossary),
-    'Return ONLY a JSON array of objects, each {"cue": <n>, "level": "error"|"warn", "note": "<text>"}. No markdown, no commentary.',
+    'Return ONLY a JSON array of objects, each {"cue": <n>, "level": "error"|"warn", "note": "<text>", "quote": "<the exact words>", "fix": "<what they should be>"}. No markdown, no commentary.',
     '',
     'SUBTITLES:',
     JSON.stringify(req.numbers.map((n, i) => ({ n, text: req.cues[i] ?? '' }))),
@@ -563,6 +567,10 @@ export interface ReviewNote {
   cue: number
   level: 'warn' | 'error'
   note: string
+  /** The words the note is about, present in the cue as it was reviewed. */
+  quote?: string
+  /** What `quote` should read instead; empty when the words should go. */
+  fix?: string
 }
 
 /**
@@ -586,14 +594,14 @@ export interface ReviewNote {
  * still has the other nine, and losing them would be the more expensive
  * mistake.
  */
-export function parseReviewResponse(raw: string, cueNumbers: number[]): ReviewNote[] {
+export function parseReviewResponse(raw: string, cueNumbers: number[], cues: string[]): ReviewNote[] {
   const inBatch = new Set(cueNumbers)
   const seen = new Set<number>()
   const notes: ReviewNote[] = []
 
   for (const entry of jsonArray(raw)) {
     if (!entry || typeof entry !== 'object') continue
-    const { cue, level, note } = entry as Record<string, unknown>
+    const { cue, level, note, quote, fix } = entry as Record<string, unknown>
 
     // A note about a cue that is not here cannot be shown next to anything.
     if (typeof cue !== 'number' || !inBatch.has(cue) || seen.has(cue)) continue
@@ -602,7 +610,15 @@ export function parseReviewResponse(raw: string, cueNumbers: number[]): ReviewNo
     if (!text) continue
 
     seen.add(cue)
-    notes.push({ cue, level: level === 'error' ? 'error' : 'warn', note: text })
+    const n: ReviewNote = { cue, level: level === 'error' ? 'error' : 'warn', note: text }
+    // A fix is offered only for words that are really there. A quote the cue
+    // does not contain was invented, and its fix would have nothing to replace.
+    const said = cues[cueNumbers.indexOf(cue)] ?? ''
+    if (typeof quote === 'string' && quote && said.includes(quote) && typeof fix === 'string' && fix !== quote) {
+      n.quote = quote
+      n.fix = fix.slice(0, MAX_NOTE_CHARS)
+    }
+    notes.push(n)
   }
 
   return notes
