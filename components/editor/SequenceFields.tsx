@@ -89,7 +89,8 @@ export function GlossaryFields({ onChange, commands = false }: {
   /** Whether the add button is the palette's: only one copy on the page may be. */
   commands?: boolean
 }) {
-  const { glossary, client, setGlossary } = useSubtitleStore()
+  const { glossary, client, org, setGlossary } = useSubtitleStore()
+  const terms = (n: number) => `${n} ${n === 1 ? 'término' : 'términos'}`
   const edit = (entries: typeof glossary) => { setGlossary(entries); onChange?.() }
   return (
     <>
@@ -97,9 +98,12 @@ export function GlossaryFields({ onChange, commands = false }: {
       <div className={s.hint}>Cada secuencia de este proyecto traduce estos términos igual. Deja la traducción vacía para conservar el término tal cual. La transcripción los espera, y sus variantes mal escritas se corrigen solas.</div>
       <GlossaryRows entries={glossary} onChange={edit} />
       <div><button className="btn" data-cmd={commands ? 'Añadir un término al glosario' : undefined} onClick={() => edit([...glossary, { term: '', translation: '' }])}>Añadir término</button></div>
-      {client && (
+      {(client || !!org?.glossary.length) && (
         <div className={s.hint}>
-          También rigen {client.glossary.length} {client.glossary.length === 1 ? 'término' : 'términos'} de {client.name}, que se editan en la página del proyecto. Donde coinciden, gana el del proyecto.
+          También rigen {[
+            client && `${terms(client.glossary.length)} de ${client.name}`,
+            org?.glossary.length && `${terms(org.glossary.length)} de ${org.name}`,
+          ].filter(Boolean).join(' y ')}, que se editan en la página del proyecto. Donde coinciden, gana el más cercano: proyecto, cliente, organización.
         </div>
       )}
     </>

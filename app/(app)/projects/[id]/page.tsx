@@ -2,6 +2,8 @@ import { notFound } from 'next/navigation'
 
 import { requireOrgContext } from '@/lib/auth/session'
 import { getClient, listClients } from '@/lib/db/clients'
+import { getOrgGlossary } from '@/lib/db/org-glossary'
+import { getOrganization } from '@/lib/db/organizations'
 import { getProject } from '@/lib/db/projects'
 import { listLinks } from '@/lib/db/review-links'
 import { listRelatedTracks, listSequences } from '@/lib/db/sequences'
@@ -26,11 +28,13 @@ interface Props {
 export default async function ProjectPage({ params }: Props) {
   const [{ orgId }, { id }] = await Promise.all([requireOrgContext(), params])
 
-  const [project, sequences, links, clients] = await Promise.all([
+  const [project, sequences, links, clients, org, orgGlossary] = await Promise.all([
     getProject(orgId, id),
     listSequences(orgId, id),
     listLinks(orgId, id),
     listClients(orgId),
+    getOrganization(orgId),
+    getOrgGlossary(orgId),
   ])
 
   if (!project) notFound()
@@ -44,7 +48,7 @@ export default async function ProjectPage({ params }: Props) {
   // client's other projects, measured against every term already in force.
   const suggestions = suggestVariants(
     tracks.flatMap(t => readCues(t.data).subtitles),
-    mergeGlossaries(project.glossary, client?.glossary),
+    mergeGlossaries(project.glossary, client?.glossary, orgGlossary),
     project.dismissed_variants,
   ).slice(0, MAX_SUGGESTIONS)
 
@@ -55,6 +59,7 @@ export default async function ProjectPage({ params }: Props) {
       links={links}
       clients={clients}
       client={client && { id: client.id, name: client.name, glossary: client.glossary }}
+      org={{ name: org?.name ?? 'la organización', glossary: orgGlossary }}
       suggestions={suggestions}
     />
   )

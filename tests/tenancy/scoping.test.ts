@@ -38,6 +38,7 @@ const TENANT_TABLES = [
   'review_links',
   'review_guests',
   'clients',
+  'org_glossaries',
 ]
 
 /**

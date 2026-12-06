@@ -37,7 +37,7 @@ interface Props {
  */
 export default function Panel({ userId, open, onOpen, filter, onFilter }: Props) {
   const {
-    subtitles, translations, backTranslations, reviewNotes, activeTab, settings, allowRephrase, glossary, client, comments, sequenceId,
+    subtitles, translations, backTranslations, reviewNotes, activeTab, settings, allowRephrase, glossary, client, org, comments, sequenceId,
     selected, select, playback, translateJob, reviewJob, backTranslateJob, transcribeJob,
     setAllowRephrase, setGlossary, setComments, clearReviewNotes, pushUndo, updateSource, updateSubtitle,
   } = useSubtitleStore()
@@ -50,8 +50,8 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
   const qc = useMemo(() => qcFor(settings), [settings])
   const track = useMemo(() => (isSource ? subtitles : translations[activeTab] ?? []), [isSource, subtitles, translations, activeTab])
   const quality = useMemo(
-    () => qcTrack(track, qc, isSource ? [] : termsInForce({ glossary, client })),
-    [track, qc, isSource, glossary, client],
+    () => qcTrack(track, qc, isSource ? [] : termsInForce({ glossary, client, org })),
+    [track, qc, isSource, glossary, client, org],
   )
   const errs = [...quality.values()].filter(q => q.status === 'error').length
 

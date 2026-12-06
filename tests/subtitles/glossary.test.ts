@@ -38,6 +38,20 @@ describe('the project and client glossaries together', () => {
     assert.deepEqual(mergeGlossaries([], [{ term: 'Keweke' }]), [{ term: 'Keweke' }])
     assert.deepEqual(mergeGlossaries([{ term: 'Keweke' }]), [{ term: 'Keweke' }])
   })
+
+  it('puts the organisation’s list under both, narrowest first', () => {
+    const merged = mergeGlossaries(
+      [{ term: 'Captio', translation: 'Captio Pro' }],
+      [{ term: 'Bodega', translation: 'Winery' }],
+      [{ term: 'captio', translation: 'X' }, { term: 'bodega' }, { term: 'Keweke', variants: ['Quehueque'] }],
+    )
+    assert.deepEqual(merged, [
+      { term: 'Captio', translation: 'Captio Pro' },
+      { term: 'Bodega', translation: 'Winery' },
+      { term: 'Keweke', variants: ['Quehueque'] },
+    ])
+    assert.equal(compileVariants(merged)('Nosotros somos Quehueque'), 'Nosotros somos Keweke')
+  })
 })
 
 describe('respelling the glossary variants', () => {

@@ -67,10 +67,11 @@ export async function POST(req: NextRequest) {
   // What the cues are cut to, and whether they are for viewers who cannot hear.
   const settings = readSettings(body)
 
-  // The project's terms and its client's, as the editor holds them, unsaved
-  // edits included — the same list the translation is sent. It steers what
-  // Scribe hears, and its variants respell what Scribe still gets wrong.
-  const glossary = parseGlossary(body?.glossary, MAX_GLOSSARY * 2)
+  // The project's terms, its client's and the organisation's, as the editor
+  // holds them, unsaved edits included — the same list the translation is
+  // sent. It steers what Scribe hears, and its variants respell what Scribe
+  // still gets wrong.
+  const glossary = parseGlossary(body?.glossary, MAX_GLOSSARY * 3)
   if (!glossary) {
     return NextResponse.json({ error: 'glossary is malformed' }, { status: 400 })
   }

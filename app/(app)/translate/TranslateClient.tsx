@@ -37,6 +37,8 @@ interface Props {
     glossary: GlossaryEntry[]
     /** Who it is for, whose terms it inherits; null when it is for nobody in particular. */
     client: { name: string; glossary: GlossaryEntry[] } | null
+    /** The organisation's own terms, under the client's. */
+    org: { name: string; glossary: GlossaryEntry[] }
   }
   /**
    * The sequence to open, when the URL named one.
@@ -72,7 +74,7 @@ interface Props {
  * applies.
  */
 export default function TranslateClient({ user, entitlement, project, sequence }: Props) {
-  const { undo, redo, openSequence, newSequence, setComments, setClient } = useSubtitleStore()
+  const { undo, redo, openSequence, newSequence, setComments, setClient, setOrg } = useSubtitleStore()
   const [team, setTeam] = useState(false)
   const [palette, setPalette] = useState(false)
   const [shortcuts, setShortcuts] = useState(false)
@@ -109,6 +111,7 @@ export default function TranslateClient({ user, entitlement, project, sequence }
    */
   useEffect(() => {
     setClient(project.client)
+    setOrg(project.org)
     if (sequence) {
       openSequence({
         id: sequence.id,

@@ -165,6 +165,13 @@ interface AppState {
    */
   client: { name: string; glossary: GlossaryEntry[] } | null
   setClient: (client: { name: string; glossary: GlossaryEntry[] } | null) => void
+  /**
+   * The organisation's own terms, under the client's and the project's.
+   *
+   * Edited on the project page; never written back on save, like the client's.
+   */
+  org: { name: string; glossary: GlossaryEntry[] } | null
+  setOrg: (org: { name: string; glossary: GlossaryEntry[] } | null) => void
 
   // UI state
   activeTab: 'source' | string
@@ -360,6 +367,8 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
   glossaryDirty: false,
   client: null,
   setClient: client => set({ client }),
+  org: null,
+  setOrg: org => set({ org }),
   projectId: null,
   projectName: '',
   mediaId: null,
@@ -663,6 +672,6 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
   },
 }))
 
-/** The project's terms and its client's: what every check and every request obeys. */
-export const termsInForce = (s: Pick<AppState, 'glossary' | 'client'>): GlossaryEntry[] =>
-  mergeGlossaries(s.glossary, s.client?.glossary)
+/** The project's terms, its client's and the organisation's: what every check and every request obeys. */
+export const termsInForce = (s: Pick<AppState, 'glossary' | 'client' | 'org'>): GlossaryEntry[] =>
+  mergeGlossaries(s.glossary, s.client?.glossary, s.org?.glossary)

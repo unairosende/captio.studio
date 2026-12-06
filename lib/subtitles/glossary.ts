@@ -10,16 +10,23 @@ interface Spelling {
 const fold = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase()
 
 /**
- * The glossary in force: the project's terms, then its client's for whatever
- * the project does not name itself.
+ * The glossary in force: the project's terms, then its client's, then the
+ * organisation's, each for whatever the narrower lists do not name themselves.
  *
- * The project wins a clash because it is the narrower decision — a campaign
- * may have a reason to depart from the house spelling. Coming first also makes
- * it win `compileVariants`, where the first entry to claim a variant keeps it.
+ * The narrower list wins a clash because it is the narrower decision — a
+ * campaign may have a reason to depart from the house spelling. Coming first
+ * also makes it win `compileVariants`, where the first entry to claim a
+ * variant keeps it. Pass them narrowest first.
  */
-export function mergeGlossaries<T extends Spelling>(project: readonly T[] = [], client: readonly T[] = []): T[] {
-  const named = new Set(project.map(e => fold(e?.term ?? '')).filter(Boolean))
-  return [...project, ...client.filter(e => !named.has(fold(e?.term ?? '')))]
+export function mergeGlossaries<T extends Spelling>(...lists: (readonly T[] | null | undefined)[]): T[] {
+  const named = new Set<string>()
+  const out: T[] = []
+  for (const list of lists) {
+    const fresh = (list ?? []).filter(e => !named.has(fold(e?.term ?? '')))
+    for (const e of fresh) if (e?.term) named.add(fold(e.term))
+    out.push(...fresh)
+  }
+  return out
 }
 
 /**

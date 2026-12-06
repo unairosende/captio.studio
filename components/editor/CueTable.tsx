@@ -45,7 +45,7 @@ interface Editing { index: number; col: Col; caret: number }
  */
 export default function CueTable({ userId, filter, onFilter, onImport, viewer, onViewer }: Props) {
   const {
-    subtitles, translations, activeTab, viewMode, settings, srcLang, glossary, client, comments, reviewNotes, translateJob, sequenceId,
+    subtitles, translations, activeTab, viewMode, settings, srcLang, glossary, client, org, comments, reviewNotes, translateJob, sequenceId,
     selected, select, switchToTab, closeTab, setViewMode, updateSubtitle, updateSource, pushUndo, splitSubtitle, deleteSubtitle, setComments,
   } = useSubtitleStore()
 
@@ -78,12 +78,12 @@ export default function CueTable({ userId, filter, onFilter, onImport, viewer, o
      long cue at export, and a table that showed the split would number its
      rows differently from the ones being edited. */
   const qcByLang = useMemo(() => {
-    const terms = termsInForce({ glossary, client })
+    const terms = termsInForce({ glossary, client, org })
     const m = new Map<Col, ReturnType<typeof qcTrack>>()
     m.set('source', qcTrack(subtitles, qc, []))
     for (const l of Object.keys(translations)) m.set(l, qcTrack(translations[l] ?? [], qc, terms))
     return m
-  }, [subtitles, translations, qc, glossary, client])
+  }, [subtitles, translations, qc, glossary, client, org])
   const byLang = useMemo(
     () => new Map(Object.keys(translations).map(l => [l, new Map((translations[l] ?? []).map(c => [c.index, c]))])),
     [translations],

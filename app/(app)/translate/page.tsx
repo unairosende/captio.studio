@@ -2,6 +2,8 @@ import { redirect } from 'next/navigation'
 
 import { requireOrgContext, requireUser } from '@/lib/auth/session'
 import { getClient } from '@/lib/db/clients'
+import { getOrgGlossary } from '@/lib/db/org-glossary'
+import { getOrganization } from '@/lib/db/organizations'
 import { listComments } from '@/lib/db/comments'
 import { getProject } from '@/lib/db/projects'
 import { getSequence } from '@/lib/db/sequences'
@@ -51,11 +53,13 @@ export default async function TranslatePage({ searchParams }: Props) {
   //
   // Not the gate itself. The gate lives in the API routes, because a limit
   // enforced by the page that draws the button is not a limit.
-  const [project, entitlement, comments, playback] = await Promise.all([
+  const [project, entitlement, comments, playback, org, orgGlossary] = await Promise.all([
     getProject(orgId, projectId),
     getEntitlement(orgId),
     sequence ? listComments(orgId, sequence.id) : Promise.resolve([]),
     sequence ? sequencePlayback(orgId, sequence.id) : Promise.resolve(null),
+    getOrganization(orgId),
+    getOrgGlossary(orgId),
   ])
 
   // Scoped by organisation, so an id belonging to somebody else is simply not
@@ -75,6 +79,7 @@ export default async function TranslatePage({ searchParams }: Props) {
         name: project.name,
         glossary: project.glossary,
         client: client && { name: client.name, glossary: client.glossary },
+        org: { name: org?.name ?? 'la organización', glossary: orgGlossary },
       }}
       sequence={
         sequence && {

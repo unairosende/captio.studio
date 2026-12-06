@@ -21,6 +21,7 @@ import {
 import { createComment, deleteComment, listComments } from '../../lib/db/comments.ts'
 import { currentMonthCostUsd, logUsage } from '../../lib/db/billing.ts'
 import { createMedia, getMedia, playableMedia, playableMediaInProject } from '../../lib/db/media.ts'
+import { getOrgGlossary, setOrgGlossary } from '../../lib/db/org-glossary.ts'
 import { requireDisposableDatabase } from '../support/disposable-db.ts'
 
 /**
@@ -149,6 +150,15 @@ describe(
       // The row is untouched and still A's.
       const survivor = await getSequence(orgA, a.id)
       assert.equal(survivor?.name, 'Original')
+    })
+
+    it('keeps the organisation’s own glossary to itself', async () => {
+      await setOrgGlossary(orgA, [{ term: 'Keweke', variants: ['Quehueque'] }])
+
+      assert.deepEqual(await getOrgGlossary(orgB), [])
+      // Writing B's list creates B's row; it never reaches A's.
+      await setOrgGlossary(orgB, [{ term: 'Otra' }])
+      assert.deepEqual(await getOrgGlossary(orgA), [{ term: 'Keweke', variants: ['Quehueque'] }])
     })
 
     it('keeps clients, and their glossaries, inside the organisation', async () => {

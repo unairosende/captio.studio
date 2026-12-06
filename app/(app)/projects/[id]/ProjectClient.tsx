@@ -26,6 +26,8 @@ interface Props {
   clients: ClientOption[]
   /** The one this project is filed under, with the glossary it inherits. */
   client: { id: string; name: string; glossary: GlossaryEntry[] } | null
+  /** The organisation's own terms, which every project inherits. */
+  org: { name: string; glossary: GlossaryEntry[] }
   /** Corrections the team keeps making to transcriptions, offered as variants. */
   suggestions: VariantSuggestion[]
 }
@@ -38,7 +40,7 @@ interface Props {
  * is the thing the project exists to hold. Somebody setting up a job spells
  * the character names once, here, before anybody starts on reel one.
  */
-export default function ProjectClient({ project, sequences, links, clients, client, suggestions }: Props) {
+export default function ProjectClient({ project, sequences, links, clients, client, org, suggestions }: Props) {
   const router = useRouter()
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -87,10 +89,11 @@ export default function ProjectClient({ project, sequences, links, clients, clie
   }
 
   /**
-   * File a suggestion as a variant — into this project's glossary or the
-   * client's — or decline it for good. Either way it leaves the list.
+   * File a suggestion as a variant — into this project's glossary, the
+   * client's or the organisation's — or decline it for good. Either way it
+   * leaves the list.
    */
-  async function decide(s: VariantSuggestion, into: 'project' | 'client' | 'dismiss') {
+  async function decide(s: VariantSuggestion, into: 'project' | 'client' | 'org' | 'dismiss') {
     setDeciding(suggestionKey(s))
     setError(null)
     const pick = { term: s.term, variant: s.variant }
@@ -99,7 +102,9 @@ export default function ProjectClient({ project, sequences, links, clients, clie
         ? await send(`/api/projects/${project.id}`, { dismissVariant: suggestionKey(s) }, 'PATCH')
         : into === 'client' && client
           ? await send(`/api/clients/${client.id}`, { addVariant: pick }, 'PATCH')
-          : await send(`/api/projects/${project.id}`, { addVariant: pick }, 'PATCH')
+          : into === 'org'
+            ? await send('/api/organization/glossary', { addVariant: pick }, 'PATCH')
+            : await send(`/api/projects/${project.id}`, { addVariant: pick }, 'PATCH')
     setDeciding(null)
 
     if (!r.ok) {
@@ -332,6 +337,9 @@ export default function ProjectClient({ project, sequences, links, clients, clie
                           A {client.name}
                         </button>
                       )}
+                      <button className="btn" disabled={deciding !== null} aria-busy={busy || undefined} onClick={() => void decide(sg, 'org')}>
+                        A {org.name}
+                      </button>
                       <button className="btn btn-quiet" disabled={deciding !== null} onClick={() => void decide(sg, 'dismiss')}>
                         Descartar
                       </button>
@@ -370,6 +378,14 @@ export default function ProjectClient({ project, sequences, links, clients, clie
             onError={setError}
           />
         )}
+        <GlossaryCard
+          key={`org:${JSON.stringify(org.glossary)}`}
+          title={`Glosario de ${org.name}`}
+          hint={`Lo heredan todos los proyectos de ${org.name}, sea cual sea su cliente: vuestro nombre, vuestra gente. Donde un término coincide, gana el del proyecto o el del cliente.`}
+          initial={org.glossary}
+          url="/api/organization/glossary"
+          onError={setError}
+        />
       </main>
     </div>
   )
@@ -388,7 +404,7 @@ function GlossaryCard({ title, hint, initial, url, onError }: {
   title: string
   hint: string
   initial: GlossaryEntry[]
-  /** The row it belongs to: a project or a client. Both take `{ glossary }`. */
+  /** Where it is saved: a project, a client or the organisation. All take `{ glossary }`. */
   url: string
   onError: (message: string | null) => void
 }) {
