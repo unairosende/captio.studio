@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GlossaryEntry } from '@/lib/ai/prompt'
 import { api, send } from '@/lib/api'
 import { readSettings } from '@/lib/subtitles'
-import { useSubtitleStore } from '@/store/useSubtitleStore'
+import { changedSince, type Sent, useSubtitleStore } from '@/store/useSubtitleStore'
 import type { ProjectComment } from '@/types/comment'
 import type { Playback } from '@/types/media'
 import type { Subtitle, TranslationStore } from '@/types/subtitle'
@@ -44,6 +44,8 @@ export function useSave() {
   } = useSubtitleStore()
 
   const flying = useRef(false)
+  /** What the last save that failed carried. Sent again unchanged, it fails again. */
+  const failed = useRef<Sent | null>(null)
   const [list, setList] = useState<SequenceSummary[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -94,9 +96,10 @@ export function useSave() {
     if (!r.ok) {
       flying.current = false
       setBusy(false)
-      if (r.status === 409) setConflict(true); else setError(r.error)
+      if (r.status === 409) setConflict(true); else { setError(r.error); failed.current = st }
       return
     }
+    failed.current = null
 
     if (st.glossaryDirty) {
       const terms = await send(`/api/projects/${st.projectId}`, { glossary: st.glossary }, 'PATCH')
@@ -109,6 +112,17 @@ export function useSave() {
     setSavedAt(new Date())
     markSaved(saved.id, saved.name, saved.version, st)
     flying.current = false
+  }
+
+  /**
+   * The save the timer makes: the same, except that it does not send again
+   * what has just failed. Retrying on its own would hit a server that is down
+   * every couple of seconds; the next change is what earns another attempt,
+   * and the button always tries.
+   */
+  function autosave() {
+    if (failed.current && !changedSince(failed.current, useSubtitleStore.getState())) return
+    return save()
   }
 
   async function load(id: string) {
@@ -144,5 +158,5 @@ export function useSave() {
     newSequence({ id: projectId, name: projectName, glossary })
   }
 
-  return { list, refresh, busy, error, conflict, setConflict, savedAt, dirty, sequenceId, save, load, startNew }
+  return { list, refresh, busy, error, conflict, setConflict, savedAt, dirty, sequenceId, save, autosave, load, startNew }
 }

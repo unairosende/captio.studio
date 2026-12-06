@@ -70,7 +70,7 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
   // included, so a colleague's work still raises the question rather than
   // being overwritten. Not while one is going or that question is open, and a
   // save that failed waits for the next change instead of retrying in a loop.
-  const autosaveNow = useEffectEvent(() => void save.save())
+  const autosaveNow = useEffectEvent(() => void save.autosave())
   useEffect(() => {
     if (!autosave || !save.dirty || save.busy || save.conflict || !subtitles.length) return
     const t = setTimeout(autosaveNow, AUTOSAVE_MS)

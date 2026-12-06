@@ -110,6 +110,16 @@ interface TranslationJob {
 /** What a save request was built from — compared with the store when it returns. */
 export type Sent = Pick<AppState, 'subtitles' | 'translations' | 'glossary' | 'sequenceName' | 'mediaId' | 'anchorOps' | 'settings' | 'srcLang'>
 
+/** Whether anything a save carries is different now from what `sent` carried. */
+export const changedSince = (sent: Sent, now: Sent): boolean =>
+  now.subtitles !== sent.subtitles ||
+  now.translations !== sent.translations ||
+  now.glossary !== sent.glossary ||
+  now.sequenceName !== sent.sequenceName ||
+  now.mediaId !== sent.mediaId ||
+  now.settings !== sent.settings ||
+  now.srcLang !== sent.srcLang
+
 interface AppState {
   // Core data
   subtitles: Subtitle[]
@@ -407,14 +417,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
   markSaved: (id, name, version, sent) =>
     set(s => {
       const was = sent ?? s
-      const later =
-        s.subtitles !== was.subtitles ||
-        s.translations !== was.translations ||
-        s.glossary !== was.glossary ||
-        s.sequenceName !== was.sequenceName ||
-        s.mediaId !== was.mediaId ||
-        s.settings !== was.settings ||
-        s.srcLang !== was.srcLang
+      const later = changedSince(was, s)
       return {
         sequenceId: id,
         sequenceName: s.sequenceName === was.sequenceName ? name : s.sequenceName,
