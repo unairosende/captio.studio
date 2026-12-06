@@ -146,7 +146,12 @@ export default function TranslateClient({ user, entitlement, project, sequence }
       const key = e.key.toLowerCase()
       const press = (cmd: string) => {
         const el = document.querySelector<HTMLButtonElement>(`[data-cmd="${cmd}"]`)
-        if (el && !el.disabled) { e.preventDefault(); el.click() }
+        if (!el || el.disabled) return
+        e.preventDefault()
+        // As a click would: the field being typed in hands over its text first,
+        // or ⌘S saves the line as it was before the edit on screen.
+        ;(document.activeElement as HTMLElement | null)?.blur()
+        el.click()
       }
 
       if (key === 'k') { e.preventDefault(); setPalette(p => !p); return }
