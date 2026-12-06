@@ -20,7 +20,11 @@ import { DEFAULT_QC, type QcConfig, type Subtitle } from './types.ts'
  *     expects the text to change.
  *  3. A finished sentence breaks, once there is enough on screen to be worth a
  *     cue of its own.
- *  4. Length and duration are hard ceilings, applied last.
+ *  4. Length and duration are hard ceilings, applied last. A ceiling lands
+ *     wherever the words run out, so the cut moves back to where the last
+ *     sentence or clause ended: a cue that stops on "who are what" leaves the
+ *     next one to open on "matters", and a translator handed that fragment
+ *     cannot finish the sentence either.
  */
 
 export interface TimedWord {
@@ -43,6 +47,32 @@ const MIN_SENTENCE_CHARS = 24
 
 /** Sentence enders, allowing a closing quote or bracket after them. */
 const SENTENCE_END = /[.!?…]["'»”’)\]]?$/
+
+/** Where a clause ends inside a sentence: the places a speaker would breathe. */
+const CLAUSE_END = /[,;:—–]["'»”’)\]]?$/
+
+/** Characters a run of words takes on screen, one space between each. */
+const charsOf = (words: TimedWord[]) => words.reduce((n, w, i) => n + (i ? 1 : 0) + w.text.length, 0)
+
+/**
+ * How many words of `group` to keep when a ceiling stops it before `next`:
+ * up to its last finished sentence, else its last clause, else all of them.
+ *
+ * Moving back never costs a ceiling: the words moved forward have to fit with
+ * `next` in both length and duration. Nor does it leave a scrap — what stays
+ * fills at least a third of the budget, or the cut stays where it fell.
+ */
+function cutBack(group: TimedWord[], next: TimedWord, budget: number, maxDur: number): number {
+  for (const end of [SENTENCE_END, CLAUSE_END]) {
+    for (let keep = group.length; keep > 0; keep--) {
+      const moved = group.slice(keep)
+      if (charsOf(group.slice(0, keep)) < budget / 3) break
+      if (moved.length > 0 && (charsOf(moved) + 1 + next.text.length > budget || next.end - moved[0].start > maxDur)) break
+      if (end.test(group[keep - 1].text)) return keep
+    }
+  }
+  return group.length
+}
 
 export function cuesFromWords(
   words: TimedWord[],
@@ -81,9 +111,14 @@ export function cuesFromWords(
       previous != null && SENTENCE_END.test(previous.text.trim()) && length >= MIN_SENTENCE_CHARS
 
     if (speakerChanged || longPause || afterSentence || wouldOverflow || tooLong) {
-      groups.push(current)
-      current = []
-      length = 0
+      // Only a ceiling moves back: the other breaks already fall where they
+      // should, and words carried past a change of speaker would change voice.
+      const keep = speakerChanged || longPause || afterSentence
+        ? current.length
+        : cutBack(current, { ...word, text }, budget, cfg.maxDur)
+      groups.push(current.slice(0, keep))
+      current = current.slice(keep)
+      length = charsOf(current)
     }
 
     current.push({ ...word, text })

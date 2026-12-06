@@ -115,6 +115,42 @@ describe('cues from word timings', () => {
     }
   })
 
+  it('moves a cut forced by length back to the end of a clause', () => {
+    // Cut where the budget ran out, this read "…of people, who are what" /
+    // "matters. …" — and the translation, done cue by cue, inherited the stump.
+    const words = speak(
+      'We work with rigor, with clarity and without losing sight of people, who are what matters. ' +
+        'We would like to meet you and tell your next story together.',
+      0,
+    )
+
+    const cues = cuesFromWords(words)
+
+    assert.match(cues[0].text, /people,$/)
+    assert.match(cues[1].text, /^who are what matters\./)
+  })
+
+  it('prefers the end of a sentence to the end of a clause', () => {
+    const words = speak('Well, I agree. We should, of course, go there early tomorrow morning', 0)
+
+    const cues = cuesFromWords(words, { ...DEFAULT_QC, maxLines: 1 })
+
+    assert.equal(cues[0].text, 'Well, I agree.')
+  })
+
+  it('leaves the cut where it fell rather than strand a scrap', () => {
+    // The only comma is two words in: cutting there would put "Look," on
+    // screen alone, which is worse than a line that runs on.
+    const words = speak(
+      'Look, the quick brown fox jumps over the lazy dog and then keeps running across the open field to the river',
+      0,
+    )
+
+    const cues = cuesFromWords(words)
+
+    assert.match(cues[0].text, /^Look, the quick/)
+  })
+
   it('holds a flash-past cue on screen a little longer', () => {
     const cues = cuesFromWords([{ text: 'Hi', start: 0, end: 0.2 }])
 
