@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 
 import DeadLink from '@/components/review/DeadLink'
 import GuestBadge from '@/components/review/GuestBadge'
@@ -15,6 +16,8 @@ import { describeSequence } from '@/lib/lang'
 
 /**
  * Where a review link lands: the project it opens, and the sequences in it.
+ * A link made for one sequence lands on that sequence, once the guest has said
+ * who they are — there is nothing else for them to choose from.
  *
  * Public by design — see proxy.ts. The token in the URL is the credential, and
  * every read below is scoped by the organisation the token resolved to on the
@@ -44,6 +47,7 @@ export default async function ReviewLinkPage({ params }: Props) {
   if (!guest) {
     return <GuestGate token={token} projectName={project.name} organizationName={organizationName} />
   }
+  if (link.sequence_id) redirect(`/r/${token}/${link.sequence_id}`)
 
   const [sequences] = await Promise.all([
     listSequences(link.org_id, link.project_id),

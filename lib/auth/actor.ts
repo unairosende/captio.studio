@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server'
 import {
   getGuest,
   getLinkByToken,
-  sequenceInProject,
+  sequenceInLink,
   type ReviewGuestRow,
   type ReviewLinkRow,
 } from '../db/review-links.ts'
@@ -67,8 +67,8 @@ export async function resolveGuest(
  * that is the answer the page acts on — show the form.
  *
  * The sequence is verified here for both kinds of caller. For a member that is
- * the ordinary org scope; for a guest it is the project the link opens, which
- * is the whole of what a link grants.
+ * the ordinary org scope; for a guest it is the project the link opens — or the
+ * one sequence, for a link made for one — which is the whole of what it grants.
  */
 export async function requireActor(req: NextRequest, sequenceId: string): Promise<Actor> {
   const token = req.headers.get(REVIEW_TOKEN_HEADER)
@@ -82,7 +82,7 @@ export async function requireActor(req: NextRequest, sequenceId: string): Promis
   const link = await getLinkByToken(token)
   if (!link) throw new UnauthorizedError('This link is no longer active')
 
-  if (!(await sequenceInProject(link.org_id, sequenceId, link.project_id))) {
+  if (!(await sequenceInLink(link, sequenceId))) {
     throw new NotFoundError('Sequence not found')
   }
 

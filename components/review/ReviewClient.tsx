@@ -45,8 +45,8 @@ export interface ReviewProps {
   canEdit: boolean
   /** Restoring a version rewrites the whole track — the team's call, never a client's. */
   canRestore: boolean
-  /** Where the project is: the crumb before the sequence's name. */
-  back: string
+  /** Where the project is: the crumb before the sequence's name. None for a link to one sequence. */
+  back?: string
   project: { name: string }
   sequence: {
     id: string
@@ -332,7 +332,7 @@ export default function ReviewClient(props: ReviewProps) {
         {token ? <span className="brand">captio</span> : <Link href="/dashboard" className="brand">captio</Link>}
         <span className="topbar-sep" />
         <nav className="crumbs" aria-label="Dónde estás">
-          <Link href={back}>{project.name}</Link>
+          {back ? <Link href={back}>{project.name}</Link> : <span>{project.name}</span>}
           <span>/</span>
           <span>{sequence.name}</span>
         </nav>

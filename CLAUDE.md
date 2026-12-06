@@ -74,7 +74,10 @@ el texto que lee el cliente salen de ahí. No escribas "siete días" a mano.
 **El cliente entra por un enlace de revisión, no por una cuenta.** El token
 (`review_links.token`) es la credencial y **produce** el `org_id` en el
 servidor — `getLinkByToken` es la única consulta sin `org_id` permitida en
-`lib/db`, y `tests/tenancy/scoping.test.ts` la nombra. Todo lo que un invitado
+`lib/db`, y `tests/tenancy/scoping.test.ts` la nombra. Un enlace con
+`sequence_id` (los que crea «Enviar al portal») abre esa secuencia y ninguna
+más: `sequenceInLink` es el único sitio que lo comprueba, y toda lectura de
+invitado tiene que pasar por él. Todo lo que un invitado
 puede tocar son las rutas que llaman a `requireActor` (`lib/auth/actor.ts`);
 `tests/tenancy/guest-surface.test.ts` fija esa lista. Añadir `requireActor` a
 `translate` o `transcribe` dejaría a un desconocido gastar los minutos de la org.

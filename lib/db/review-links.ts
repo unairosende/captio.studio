@@ -1,13 +1,14 @@
 import { randomBytes } from 'node:crypto'
 
-import { REVIEW_LINK_EXPIRY_SECONDS } from '../auth/expiry.ts'
+import { REVIEW_LINK_EXPIRY_SECONDS, REVIEW_LINK_REUSE_MIN_SECONDS } from '../auth/expiry.ts'
 import { isUuid, query, queryOne, requireOrg } from './client.ts'
 import { UnknownProjectError } from './sequences.ts'
 
 /**
  * Review links and the guests who arrive through them.
  *
- * A link is a credential for one project, held by a client who has no account.
+ * A link is a credential for one project — or for one sequence in it, when
+ * `sequence_id` is set — held by a client who has no account.
  * Everything in this file is scoped by organisation like the rest of lib/db,
  * with one exception that is the whole point: `getLinkByToken` starts from the
  * token and *produces* the org_id — the same way `listOrganizationIds` starts
@@ -18,6 +19,8 @@ export interface ReviewLinkRow {
   id: string
   org_id: string
   project_id: string
+  /** Set: the link opens this sequence of the project and nothing else. */
+  sequence_id: string | null
   token: string
   label: string | null
   can_edit: boolean
@@ -48,16 +51,27 @@ const newToken = () => randomBytes(24).toString('base64url')
 
 export async function createLink(
   orgId: string,
-  input: { projectId: string; label?: string | null; canEdit?: boolean; createdBy?: string | null },
+  input: {
+    projectId: string
+    sequenceId?: string | null
+    label?: string | null
+    canEdit?: boolean
+    createdBy?: string | null
+  },
 ): Promise<ReviewLinkRow> {
+  const sequenceId = input.sequenceId ?? null
+  if (sequenceId !== null && !isUuid(sequenceId)) throw new UnknownProjectError()
   const rows = await query<ReviewLinkRow>(
-    `insert into review_links (org_id, project_id, token, label, can_edit, created_by, expires_at)
-     select $1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7)
+    `insert into review_links (org_id, project_id, sequence_id, token, label, can_edit, created_by, expires_at)
+     select $1, $2, $3::uuid, $4, $5, $6, $7, now() + make_interval(secs => $8)
       where exists (select 1 from projects where id = $2 and org_id = $1)
+        and ($3::uuid is null or exists (
+              select 1 from sequences where id = $3::uuid and org_id = $1 and project_id = $2))
      returning *`,
     [
       requireOrg(orgId),
       input.projectId,
+      sequenceId,
       newToken(),
       input.label?.trim() || null,
       input.canEdit ?? true,
@@ -66,7 +80,8 @@ export async function createLink(
     ],
   )
   // The tenancy check is the `where exists` inside the INSERT, as in
-  // createSequence: the foreign key would accept another organisation's project.
+  // createSequence: the foreign keys would accept another organisation's
+  // project, or a sequence from another project than the one the link names.
   if (!rows[0]) throw new UnknownProjectError()
   return rows[0]
 }
@@ -116,18 +131,56 @@ export async function getLinkByToken(token: string): Promise<ReviewLinkRow | nul
   )
 }
 
-/** Whether a sequence sits inside the project a link opens. */
-export async function sequenceInProject(
-  orgId: string,
+/**
+ * Whether a link opens a sequence: it sits inside the link's project and, for a
+ * link made for one sequence, it is that one. Every guest read and write passes
+ * through here (lib/auth/actor.ts and the page under /r/[token]/[sequenceId]).
+ */
+export async function sequenceInLink(
+  link: Pick<ReviewLinkRow, 'org_id' | 'project_id' | 'sequence_id'>,
   sequenceId: string,
-  projectId: string,
 ): Promise<boolean> {
   if (!isUuid(sequenceId)) return false
+  if (link.sequence_id && link.sequence_id !== sequenceId) return false
   const rows = await query<{ id: string }>(
     `select id from sequences where org_id = $1 and id = $2 and project_id = $3`,
-    [requireOrg(orgId), sequenceId, projectId],
+    [requireOrg(link.org_id), sequenceId, link.project_id],
   )
   return rows.length > 0
+}
+
+/**
+ * The link Keweke's portal hands its client for one sequence: the last one
+ * made for it, while it has REVIEW_LINK_REUSE_MIN_DAYS left, or a new one.
+ * Reusing keeps one guest list and one address per sequence instead of a new
+ * link for every «Enviar al portal».
+ */
+export async function linkForSequence(
+  orgId: string,
+  sequenceId: string,
+  createdBy: string | null,
+): Promise<ReviewLinkRow> {
+  if (!isUuid(sequenceId)) throw new UnknownProjectError()
+  const sequence = await queryOne<{ project_id: string; name: string }>(
+    `select project_id, name from sequences where org_id = $1 and id = $2`,
+    [requireOrg(orgId), sequenceId],
+  )
+  if (!sequence) throw new UnknownProjectError()
+  const live = await queryOne<ReviewLinkRow>(
+    `select * from review_links
+      where org_id = $1 and project_id = $2 and sequence_id = $3
+        and revoked_at is null and expires_at > now() + make_interval(secs => $4)
+      order by expires_at desc
+      limit 1`,
+    [orgId, sequence.project_id, sequenceId, REVIEW_LINK_REUSE_MIN_SECONDS],
+  )
+  return live ?? createLink(orgId, {
+    projectId: sequence.project_id,
+    sequenceId,
+    // The project page lists it among the others: say what it is for.
+    label: `Portal · ${sequence.name}`.slice(0, 80),
+    createdBy,
+  })
 }
 
 /**

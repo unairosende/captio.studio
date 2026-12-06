@@ -33,3 +33,11 @@ export const RESET_EXPIRY_SECONDS = RESET_EXPIRY_HOURS * HOUR
  */
 export const REVIEW_LINK_EXPIRY_DAYS = 30
 export const REVIEW_LINK_EXPIRY_SECONDS = REVIEW_LINK_EXPIRY_DAYS * DAY
+
+/**
+ * «Enviar al portal» hands the client a link to the sequence, and reuses the
+ * one it handed last time while it has at least this long left — a link about
+ * to die would take the portal's button with it a day after it was sent.
+ */
+export const REVIEW_LINK_REUSE_MIN_DAYS = 7
+export const REVIEW_LINK_REUSE_MIN_SECONDS = REVIEW_LINK_REUSE_MIN_DAYS * DAY

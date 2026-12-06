@@ -16,8 +16,9 @@ import {
   getLinkByToken,
   listLinks,
   registerGuest,
+  linkForSequence,
   revokeLink,
-  sequenceInProject,
+  sequenceInLink,
 } from '../../lib/db/review-links.ts'
 import {
   UnknownProjectError,
@@ -84,13 +85,45 @@ describe('review links against a live database', { skip: !HAS_DB && 'DATABASE_UR
     assert.equal(found?.id, link.id)
     assert.equal(found?.org_id, orgA, 'the token is what produces the organisation')
 
-    assert.equal(await sequenceInProject(orgA, a.sequence.id, link.project_id), true)
+    assert.equal(await sequenceInLink(link, a.sequence.id), true)
     assert.equal(
-      await sequenceInProject(orgA, other.sequence.id, link.project_id),
+      await sequenceInLink(link, other.sequence.id),
       false,
       'another project of the same productora is out of reach',
     )
-    assert.equal(await sequenceInProject(orgA, 'not-a-uuid', link.project_id), false)
+    assert.equal(await sequenceInLink(link, 'not-a-uuid'), false)
+  })
+
+  it('opens one sequence, and not its neighbours, when made for one', async () => {
+    const a = await projectWithSequence(orgA)
+    const neighbour = await createSequence(orgA, { projectId: a.project.id, name: 'Otra bobina', data: { subtitles: [cue(1, 'two')] } })
+
+    const link = await linkForSequence(orgA, a.sequence.id, 'user_a')
+    assert.equal(link.project_id, a.project.id)
+    assert.equal(link.sequence_id, a.sequence.id)
+    assert.equal(link.label, 'Portal · Bobina')
+    assert.equal(await sequenceInLink(link, a.sequence.id), true)
+    assert.equal(await sequenceInLink(link, neighbour.id), false, 'the same project, but not the sequence it was made for')
+
+    // The same link again while it has time left; a new one once it is about to die.
+    assert.equal((await linkForSequence(orgA, a.sequence.id, null)).id, link.id)
+    await query(`update review_links set expires_at = now() + interval '1 day' where id = $1`, [link.id])
+    const fresh = await linkForSequence(orgA, a.sequence.id, null)
+    assert.notEqual(fresh.id, link.id)
+    assert.equal(fresh.sequence_id, a.sequence.id)
+  })
+
+  it('refuses a link to another organisation’s sequence, or to one outside the project', async () => {
+    const a = await projectWithSequence(orgA)
+    const b = await projectWithSequence(orgB)
+    const elsewhere = await projectWithSequence(orgA)
+    await assert.rejects(linkForSequence(orgA, b.sequence.id, null), UnknownProjectError)
+    await assert.rejects(linkForSequence(orgA, 'not-a-uuid', null), UnknownProjectError)
+    await assert.rejects(
+      createLink(orgA, { projectId: a.project.id, sequenceId: elsewhere.sequence.id }),
+      UnknownProjectError,
+    )
+    assert.equal((await listLinks(orgB, b.project.id)).length, 0)
   })
 
   it('refuses to make a link into another organisation’s project', async () => {
