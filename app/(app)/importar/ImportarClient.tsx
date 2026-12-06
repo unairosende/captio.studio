@@ -2,8 +2,9 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 
+import { send } from '@/lib/api'
 import { keepImport, parseStoredImport, readImportHash, readStoredImport, subscribeImport } from '@/lib/portalImport'
 
 import s from './importar.module.css'
@@ -14,7 +15,8 @@ function subscribeHash(listener: () => void): () => void {
 }
 
 /**
- * The video and the projects it could go in.
+ * The video and the project it goes in: one already there, or a new one
+ * named here.
  *
  * The link leaves the address bar as soon as it is read — it is a key to the
  * video while it lasts — and waits in this tab; the editor of the project
@@ -29,6 +31,24 @@ export default function ImportarClient({ projects }: { projects: { id: string; n
   const fromLink = hash === null ? null : readImportHash(hash)
   // After a reload the address has nothing left, and the video still waits.
   const item = fromLink ?? parseStoredImport(stored)
+
+  const [name, setName] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const create = async () => {
+    const n = name.trim()
+    if (!n || creating) return
+    setCreating(true)
+    setError(null)
+    const r = await send<{ project: { id: string } }>('/api/projects', { name: n })
+    if (!r.ok) {
+      setCreating(false)
+      setError(r.error)
+      return
+    }
+    // Still busy while the editor loads: a second click would make a second project.
+    router.push(`/translate?project=${r.json.project.id}`)
+  }
 
   // Out of the address as soon as it is read, and kept for the editor.
   useEffect(() => {
@@ -49,21 +69,28 @@ export default function ImportarClient({ projects }: { projects: { id: string; n
               <h2>Importar un vídeo de Frame.io</h2>
             </div>
             <p className={s.name}>{item.name}</p>
-            {projects.length ? (
+            {projects.length > 0 && (
               <>
                 <span className="caps">¿En qué proyecto?</span>
                 <div className={s.list}>
                   {projects.map(p => (
-                    <button key={p.id} type="button" className="row" onClick={() => router.push(`/translate?project=${p.id}`)}>
+                    <button key={p.id} type="button" className="row" disabled={creating} onClick={() => router.push(`/translate?project=${p.id}`)}>
                       {p.name}
                     </button>
                   ))}
                 </div>
-                <p className={s.hint}>Se abre una secuencia nueva, y el vídeo se descarga cuando le des a Importar.</p>
               </>
-            ) : (
-              <p className={s.hint}>Aún no hay ningún proyecto. <Link href="/dashboard">Crea uno</Link> y vuelve a abrir el vídeo desde el portal.</p>
             )}
+            <form className={s.create} onSubmit={e => { e.preventDefault(); void create() }}>
+              <label className="caps" htmlFor="importarNuevo">{projects.length ? 'O en un proyecto nuevo' : 'En un proyecto nuevo'}</label>
+              <div className={s.createRow}>
+                <input id="importarNuevo" className="field" value={name} placeholder="La película, la serie, la campaña…"
+                  aria-invalid={error ? true : undefined} onChange={e => { setName(e.target.value); setError(null) }} />
+                <button type="submit" className="btn btn-primary" disabled={!name.trim()} aria-busy={creating || undefined}>Crear y abrir</button>
+              </div>
+              {error && <p className="err" role="alert">{error}</p>}
+            </form>
+            <p className={s.hint}>Se abre una secuencia nueva, y el vídeo se descarga cuando le des a Importar.</p>
           </>
         ) : (
           <>

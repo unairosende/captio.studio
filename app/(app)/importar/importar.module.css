@@ -4,4 +4,7 @@
 .name { font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink-2); overflow-wrap: anywhere; }
 .list { display: grid; max-height: 50vh; overflow-y: auto; }
 .list :global(.row) { width: 100%; background: transparent; text-align: left; cursor: pointer; }
+.create { display: grid; gap: var(--sp-1); margin-top: var(--sp-2); }
+.createRow { display: flex; gap: var(--sp-2); }
+.createRow :global(.field) { flex: 1; min-width: 0; }
 .hint { font-size: var(--fs-sm); color: var(--ink-3); }
