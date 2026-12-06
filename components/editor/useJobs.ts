@@ -355,16 +355,23 @@ function download(filename: string, blob: Blob) {
   setTimeout(() => URL.revokeObjectURL(a.href), 0)
 }
 
+/** The tab on screen as a subtitle file, as it would be delivered; null when it has no cues. */
+export function tabText(fmt: SubtitleFormat): string | null {
+  const { subtitles, translations, activeTab, settings } = useSubtitleStore.getState()
+  const cues = activeTab === 'source' ? subtitles : translations[activeTab]
+  if (!cues?.length) return null
+  const subs = finalSubs(cues, settings.outputMode, qcFor(settings))
+  return formatSubs(subs, fmt, { lang: activeTab, title: activeTab })
+}
+
 export function useExport() {
   function tab(fmt: SubtitleFormat) {
-    const { subtitles, translations, activeTab, settings } = useSubtitleStore.getState()
-    const cues = activeTab === 'source' ? subtitles : translations[activeTab]
-    if (!cues?.length) return
-    const subs = finalSubs(cues, settings.outputMode, qcFor(settings))
+    const text = tabText(fmt)
+    if (text === null) return
+    const { activeTab } = useSubtitleStore.getState()
     // The BOM matters: Excel misreads accented characters in UTF-8 CSV without
     // one, and some players expect it in SRT.
-    const content = bomFor(fmt) + formatSubs(subs, fmt, { lang: activeTab, title: activeTab })
-    download(`${slugify(activeTab)}.${fmt}`, new Blob([content], { type: 'text/plain;charset=utf-8' }))
+    download(`${slugify(activeTab)}.${fmt}`, new Blob([bomFor(fmt) + text], { type: 'text/plain;charset=utf-8' }))
   }
 
   /**

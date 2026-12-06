@@ -1,10 +1,12 @@
+import { readPortalVideo, type PortalVideo } from './subtitles/settings.ts'
 import { MAX_UPLOAD_BYTES } from './upload.ts'
 
 /**
  * A video handed over from somewhere else — a client portal built on Frame.io —
  * as a Frame.io link that only lasts a while.
  *
- * It arrives in the address's fragment, `/importar#importar=<link>&nombre=<name>`,
+ * It arrives in the address's fragment,
+ * `/importar#importar=<link>&nombre=<name>&portal=<project>&frameio=<file>`,
  * which the browser never sends to any server: while it lasts the link is a key
  * to the video, and a query string ends up in logs. From there it waits in this
  * tab until the editor of the project picked downloads it — in the browser, the
@@ -14,6 +16,8 @@ import { MAX_UPLOAD_BYTES } from './upload.ts'
 export interface PortalImport {
   url: string
   name: string
+  /** Which video in the portal it is, when the portal says: what «Enviar al portal» sends back to. */
+  video?: PortalVideo
 }
 
 const KEY = 'captio:importar'
@@ -39,7 +43,8 @@ export function readImportHash(hash: string): PortalImport | null {
   const url = p.get('importar') ?? ''
   if (!isFrameioUrl(url)) return null
   const name = (p.get('nombre') ?? '').trim().slice(0, MAX_NAME) || 'Vídeo de Frame.io'
-  return { url, name }
+  const video = readPortalVideo({ project: p.get('portal'), file: p.get('frameio'), name })
+  return { url, name, ...(video ? { video } : {}) }
 }
 
 /*
@@ -68,9 +73,9 @@ export function readStoredImport(): string {
 export function parseStoredImport(raw: string): PortalImport | null {
   try {
     const item = JSON.parse(raw || 'null') as Partial<PortalImport> | null
-    return item && typeof item.url === 'string' && isFrameioUrl(item.url) && typeof item.name === 'string'
-      ? { url: item.url, name: item.name.slice(0, MAX_NAME) }
-      : null
+    if (!item || typeof item.url !== 'string' || !isFrameioUrl(item.url) || typeof item.name !== 'string') return null
+    const video = readPortalVideo(item.video)
+    return { url: item.url, name: item.name.slice(0, MAX_NAME), ...(video ? { video } : {}) }
   } catch {
     return null
   }

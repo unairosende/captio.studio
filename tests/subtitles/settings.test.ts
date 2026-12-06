@@ -21,6 +21,20 @@ describe('readSettings', () => {
   })
 })
 
+describe('the portal video a sequence was opened from', () => {
+  const project = '3f0c8e2a-1b2c-4d5e-8f90-a1b2c3d4e5f6', file = '1f9d3787-0b8e-4141-aae4-2930f818fbf9'
+
+  it('is kept when it names a project and a file', () => {
+    assert.deepEqual(readSettings({ portal: { project, file, name: 'a.mp4' } }).portal, { project, file, name: 'a.mp4' })
+  })
+
+  it('is left out when it does not, so a sequence from anywhere else has none', () => {
+    assert.equal('portal' in readSettings({ portal: { project, file: '../x' } }), false)
+    assert.equal('portal' in readSettings({ portal: 'x' }), false)
+    assert.equal('portal' in DEFAULT_SETTINGS, false)
+  })
+})
+
 describe('qcFor', () => {
   it('takes the orientation’s own line length unless one is set', () => {
     assert.equal(qcFor(DEFAULT_SETTINGS).maxChars, 42)

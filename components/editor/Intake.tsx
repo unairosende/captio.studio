@@ -3,6 +3,7 @@
 import { useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 
 import { dropImport, fetchImport, parseStoredImport, readStoredImport, subscribeImport } from '@/lib/portalImport'
+import { useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
 import { ANY_FILE, NO_CUES_PASTED, useImport } from './useJobs'
@@ -26,9 +27,11 @@ export default function Intake({ onMore }: {
   const [error, setError] = useState<string | null>(null)
   const [pasteError, setPasteError] = useState(false)
 
-  const take = (f: File | undefined) => {
-    if (!f) return
-    setError(importJob.any(f) ? null : `${f.name} no es un vídeo, un audio ni un archivo de subtítulos o texto.`)
+  const take = (f: File | undefined): boolean => {
+    if (!f) return false
+    const ok = importJob.any(f)
+    setError(ok ? null : `${f.name} no es un vídeo, un audio ni un archivo de subtítulos o texto.`)
+    return ok
   }
 
   // A video sent from a Frame.io portal through /importar, waiting in this tab.
@@ -43,7 +46,8 @@ export default function Intake({ onMore }: {
     try {
       const file = await fetchImport(portal, setProgress)
       dropImport()
-      take(file)
+      // Remembered with the sequence: what «Enviar al portal» sends back to.
+      if (take(file) && portal.video) useSubtitleStore.getState().setSettings({ portal: portal.video })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se ha podido descargar el vídeo.')
     } finally {

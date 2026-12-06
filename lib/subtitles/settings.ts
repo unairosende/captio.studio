@@ -18,6 +18,30 @@ export interface SequenceSettings {
   maxChars: number | null
   /** For the deaf and hard of hearing: sounds in the transcription, and who speaks. */
   sdh: boolean
+  /**
+   * The video in Keweke's client portal this sequence was opened from, when it
+   * was: where «Enviar al portal» sends its subtitles. Not a property of the
+   * cues, but kept beside them so it lasts as long as the sequence does and is
+   * there whenever it is opened again.
+   */
+  portal?: PortalVideo
+}
+
+/** A video in the portal: its project there, its exact version in Frame.io, and its name, to show where things go. */
+export interface PortalVideo {
+  project: string
+  file: string
+  name: string
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** A portal video from stored jsonb or a request body, or undefined when it is not one. */
+export function readPortalVideo(raw: unknown): PortalVideo | undefined {
+  const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  return typeof v.project === 'string' && UUID.test(v.project) && typeof v.file === 'string' && UUID.test(v.file)
+    ? { project: v.project.toLowerCase(), file: v.file.toLowerCase(), name: typeof v.name === 'string' ? v.name.trim().slice(0, 200) : '' }
+    : undefined
 }
 
 export const DEFAULT_SETTINGS: SequenceSettings = { outputMode: 'horizontal', maxLines: 2, maxChars: null, sdh: false }
@@ -29,11 +53,13 @@ export const LINE_CHARS = { min: 20, max: 60 }
 export function readSettings(raw: unknown): SequenceSettings {
   const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const chars = Number(v.maxChars)
+  const portal = readPortalVideo(v.portal)
   return {
     outputMode: v.outputMode === 'vertical' ? 'vertical' : 'horizontal',
     maxLines: v.maxLines === 1 ? 1 : 2,
     maxChars: v.maxChars != null && Number.isInteger(chars) && chars >= LINE_CHARS.min && chars <= LINE_CHARS.max ? chars : null,
     sdh: v.sdh === true,
+    ...(portal ? { portal } : {}),
   }
 }
 

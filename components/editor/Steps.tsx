@@ -12,6 +12,7 @@ import { useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
 import LangPicker from './LangPicker'
+import SendToPortal from './SendToPortal'
 import {
   CommentIcon, DeliverIcon, FileIcon, MicIcon, PanelLeftIcon, PropsIcon, ReviewIcon, TranslateIcon,
 } from './icons'
@@ -257,6 +258,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
                   </button>
                   <div className={`${s.hint} ${s.follows}`}>En párrafos, con el tiempo de cada uno: la pestaña en pantalla, para leerla.</div>
                 </div>
+                <SendToPortal />
               </>
             )}
           </div>
