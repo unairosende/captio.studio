@@ -1,9 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { send } from '@/lib/api'
 import { resolveLanguage } from '@/lib/lang'
+import type { PortalReply } from '@/lib/portalSend'
 import { useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
@@ -18,11 +19,20 @@ import { langCode, tabText } from './useJobs'
  * keeps one subtitle per video and language: a new one arrives hidden until it
  * is published there, and one already published is replaced where the client
  * sees it.
+ *
+ * Once it has gone, the panel says so in a way that can be seen from across
+ * the room, and links to the video in the portal when the portal gives one.
+ * What it says belongs to the language it was sent in: switch tab and the
+ * button is ready for the next one.
  */
 export default function SendToPortal() {
   const { settings, activeTab, srcLang, sequenceName, subtitles, translations } = useSubtitleStore()
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const [sent, setSent] = useState<PortalReply & { idioma: string; at: string } | null>(null)
+  const [error, setError] = useState<{ idioma: string; text: string } | null>(null)
+  // Entregar is a long column and this sits at the bottom: bring the answer into view.
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (sent) box.current?.scrollIntoView({ block: 'nearest' }) }, [sent])
   const video = settings.portal
   if (!video) return null
 
@@ -35,29 +45,45 @@ export default function SendToPortal() {
     const texto = tabText('vtt')
     if (!texto || !idioma) return
     setBusy(true)
-    setResult(null)
-    const r = await send('/api/portal-subtitles', { project: video.project, file: video.file, idioma, texto, nombre: sequenceName })
+    setError(null)
+    const r = await send<PortalReply>('/api/portal-subtitles', { project: video.project, file: video.file, idioma, texto, nombre: sequenceName })
     setBusy(false)
-    setResult(r.ok
-      ? { ok: true, text: `Enviado al portal en ${idioma.toUpperCase()}. Si es nuevo, llega oculto: publícalo allí.` }
-      : { ok: false, text: r.error })
+    if (!r.ok) {
+      setError({ idioma, text: r.error })
+      return
+    }
+    const at = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+    setSent({ idioma, at, publicado: r.json.publicado ?? null, url: r.json.url ?? null })
   }
+  const done = sent && sent.idioma === idioma ? sent : null
 
   return (
     <div>
       <span className="caps">Portal de Keweke</span>
       <button className={`btn ${s.follows}`} data-cmd="Enviar al portal la pestaña en pantalla" aria-busy={busy || undefined}
         disabled={!cues?.length || !idioma} onClick={() => void go()}>
-        Enviar {label} al portal
+        {done ? `Volver a enviar ${label}` : `Enviar ${label} al portal`}
       </button>
-      <div className={`${s.hint} ${s.follows}`}>
+      {!done && <div className={`${s.hint} ${s.follows}`}>
         {idioma
           ? <>Al vídeo «{video.name || 'Vídeo de Frame.io'}». Si ese idioma ya está publicado, el cliente verá el cambio.</>
           : activeTab === 'source'
             ? 'Di en Propiedades en qué idioma está el original para poder enviarlo.'
             : `No sé qué código de idioma es «${activeTab}», y el portal lo necesita.`}
-      </div>
-      {result && <div className={`${s.jobMsg} ${s.follows}`} data-tone={result.ok ? 'ok' : 'danger'} role={result.ok ? 'status' : 'alert'}>{result.text}</div>}
+      </div>}
+      {done && (
+        <div ref={box} className={`${s.portalSent} ${s.follows}`} role="status">
+          <strong>✓ En el portal · {done.idioma.toUpperCase()} · {done.at}</strong>
+          <span>Al vídeo «{video.name || 'Vídeo de Frame.io'}».</span>
+          <span>
+            {done.publicado === true ? 'Ya estaba publicado: el cliente ve el cambio.'
+              : done.publicado === false ? 'Llega oculto: publícalo en el portal cuando quieras que el cliente lo vea.'
+                : 'Si es nuevo, llega oculto: publícalo en el portal cuando quieras que el cliente lo vea.'}
+          </span>
+          {done.url && <a className="btn" href={done.url} target="_blank" rel="noopener noreferrer">Ver en el portal</a>}
+        </div>
+      )}
+      {error && error.idioma === idioma && <div className={`${s.jobMsg} ${s.follows}`} data-tone="danger" role="alert">{error.text}</div>}
     </div>
   )
 }

@@ -38,6 +38,27 @@ export function readPortalSend(raw: unknown): PortalSend | null {
   return { project: video.project, file: video.file, idioma, texto, nombre }
 }
 
+/** What captio tells the person who pressed the button, from the portal's answer. */
+export interface PortalReply {
+  /** Whether the client already sees that language; null when the portal does not say. */
+  publicado: boolean | null
+  /** The video in the portal, for the team to open; only ever on the portal's own origin. */
+  url: string | null
+}
+
+/**
+ * The portal's success body, checked: a link from it lands in a team member's
+ * browser, so it has to point at the portal and nowhere else.
+ */
+export function readPortalReply(raw: unknown, portalUrl: string): PortalReply {
+  const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const origin = new URL(portalUrl).origin
+  return {
+    publicado: typeof v.publicado === 'boolean' ? v.publicado : null,
+    url: typeof v.url === 'string' && v.url.startsWith(origin + '/') ? v.url : null,
+  }
+}
+
 export interface PortalConfig {
   /** The portal's API endpoint, https://…/api/frameio. */
   url: string

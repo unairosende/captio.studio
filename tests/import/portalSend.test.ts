@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { MAX_PORTAL_TEXT, portalConfig, readPortalSend } from '../../lib/portalSend.ts'
+import { MAX_PORTAL_TEXT, portalConfig, readPortalReply, readPortalSend } from '../../lib/portalSend.ts'
 
 const project = '3f0c8e2a-1b2c-4d5e-8f90-a1b2c3d4e5f6'
 const file = '1f9d3787-0b8e-4141-aae4-2930f818fbf9'
@@ -19,6 +19,16 @@ describe('«Enviar al portal»', () => {
     assert.equal(readPortalSend({ project, file, idioma: 'es', texto: '1\n00:00:01,000 --> 00:00:02,000\nHola' }), null)
     assert.equal(readPortalSend({ project, file, idioma: 'es', texto: 'WEBVTT\n' + 'x'.repeat(MAX_PORTAL_TEXT) }), null)
     assert.equal(readPortalSend(null), null)
+  })
+
+  it('passes on whether the client sees it, and a link only into the portal', () => {
+    const api = 'https://portal.example/api/frameio'
+    assert.deepEqual(readPortalReply({ ok: true, publicado: false, url: 'https://portal.example/p/1#v' }, api),
+      { publicado: false, url: 'https://portal.example/p/1#v' })
+    assert.deepEqual(readPortalReply({ url: 'https://evil.example/p' }, api), { publicado: null, url: null })
+    // A look-alike host is not the portal.
+    assert.equal(readPortalReply({ url: 'https://portal.example.evil.example/p' }, api).url, null)
+    assert.deepEqual(readPortalReply(null, api), { publicado: null, url: null })
   })
 
   it('is off unless the portal, its key and its organisation are all set', () => {

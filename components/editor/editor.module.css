@@ -246,6 +246,8 @@
 .jobMsg { font-size: var(--fs-sm); color: var(--ink-2); line-height: 1.4; }
 .jobMsg[data-tone="danger"] { color: var(--danger); }
 .jobMsg[data-tone="ok"] { color: var(--ok); }
+.portalSent { display: grid; gap: var(--sp-1); justify-items: start; padding: var(--sp-3); border-radius: var(--r-md); background: var(--ok-bg); color: var(--ok); font-size: var(--fs-sm); line-height: 1.4; }
+.portalSent :global(.btn) { margin-top: var(--sp-1); }
 
 /* Lo que queda del plan, al pie de los pasos que gastan. */
 .meter { padding-top: var(--sp-2); border-top: 1px solid var(--line); }

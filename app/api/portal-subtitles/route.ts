@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
 import { authErrorResponse, requireOrgContext, requireUser } from '@/lib/auth/session'
-import { portalConfig, readPortalSend } from '@/lib/portalSend'
+import { portalConfig, readPortalReply, readPortalSend } from '@/lib/portalSend'
 
 /**
  * «Enviar al portal»: hand one language's subtitles to the video in Keweke's
@@ -56,5 +56,5 @@ export async function POST(req: NextRequest) {
       : said || `El portal no lo ha guardado (${res.status}).`
     return NextResponse.json({ error }, { status: 502 })
   }
-  return NextResponse.json({ ok: true })
+  return NextResponse.json({ ok: true, ...readPortalReply(await res.json().catch(() => null), config.url) })
 }
