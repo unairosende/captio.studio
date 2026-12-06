@@ -106,6 +106,26 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
     if (seqMenu) void refresh()
   }, [seqMenu, refresh])
 
+  /**
+   * The way out of the editor to elsewhere in the app. Leaving that way fires
+   * no beforeunload, and the autosave's timer dies with the page — so what is
+   * unsaved goes first, and the navigation waits for it. A save that fails or
+   * conflicts keeps you here, where the header says why.
+   */
+  async function leave(href: string) {
+    if (useSubtitleStore.getState().dirty) {
+      await save.save()
+      if (useSubtitleStore.getState().dirty) return
+    }
+    router.push(href)
+  }
+  /** For a link: the same, stepping in only when there is something to save. */
+  const saveFirst = (href: string) => (e: { preventDefault: () => void }) => {
+    if (!useSubtitleStore.getState().dirty) return
+    e.preventDefault()
+    void leave(href)
+  }
+
   async function signOut() {
     await endSession()
     router.push('/login')
@@ -128,13 +148,13 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
 
   return (
     <header className={`topbar ${s.head}`} ref={menusRef}>
-      <Link href="/dashboard" className="brand">captio</Link>
+      <Link href="/dashboard" className="brand" onNavigate={saveFirst('/dashboard')}>captio</Link>
       <span className="topbar-sep" />
 
       <nav className="crumbs" aria-label="Dónde estás">
-        <Link href="/dashboard">Proyectos</Link>
+        <Link href="/dashboard" onNavigate={saveFirst('/dashboard')}>Proyectos</Link>
         <span>/</span>
-        <Link href={`/projects/${project.id}`} className={s.project} title={project.name}>{project.name}</Link>
+        <Link href={`/projects/${project.id}`} className={s.project} title={project.name} onNavigate={saveFirst(`/projects/${project.id}`)}>{project.name}</Link>
         <span>/</span>
         <div className={s.anchor}>
           <input
@@ -183,7 +203,7 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
               <button className="menu-item" role="menuitem" onClick={() => { setMeMenu(false); onShortcuts() }}>Atajos de teclado <span className="kbd">⌘/</span></button>
               <button className="menu-item" role="menuitem" onClick={() => { setMeMenu(false); onTeam() }}>Equipo</button>
               {save.sequenceId && (
-                <button className="menu-item" role="menuitem" onClick={() => router.push(`/review/${save.sequenceId}`)}>Vista de revisión</button>
+                <button className="menu-item" role="menuitem" onClick={() => void leave(`/review/${save.sequenceId}`)}>Vista de revisión</button>
               )}
               <button className="menu-item" role="menuitemcheckbox" aria-checked={autosave} onClick={() => writeAutosave(!autosave)}>Autoguardado</button>
               <div className="menu-sep" />
@@ -207,8 +227,8 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
         <button data-cmd={autosave ? 'Desactivar el autoguardado' : 'Activar el autoguardado'} onClick={() => writeAutosave(!autosave)} />
         <button data-cmd="Ver los atajos de teclado" data-cmd-hint="⌘/" onClick={onShortcuts} />
 
-        <button data-cmd="Volver al proyecto" onClick={() => router.push(`/projects/${project.id}`)} />
-        {save.sequenceId && <button data-cmd="Abrir la vista de revisión" onClick={() => router.push(`/review/${save.sequenceId}`)} />}
+        <button data-cmd="Volver al proyecto" onClick={() => void leave(`/projects/${project.id}`)} />
+        {save.sequenceId && <button data-cmd="Abrir la vista de revisión" onClick={() => void leave(`/review/${save.sequenceId}`)} />}
       </span>
 
       {save.conflict && save.sequenceId && (
