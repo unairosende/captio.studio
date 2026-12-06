@@ -5,6 +5,7 @@ import {
   applyFix,
   correctedTranslations,
   correctionsLike,
+  nameFixed,
   recall,
   substitutions,
   suggestVariants,
@@ -147,5 +148,26 @@ describe('applyFix', () => {
 
   it('treats $ in the fix as text', () => {
     assert.equal(applyFix('cuesta 5', '5', "5 $'"), "cuesta 5 $'")
+  })
+})
+
+describe('the name one edit put right', () => {
+  it('offers a misheard name corrected by hand', () => {
+    assert.deepEqual(
+      nameFixed('Nosotros somos Quehueque\ny también estamos en Barcelona,', 'Nosotros somos Keweke\ny también estamos en Barcelona,'),
+      { from: 'Quehueque', to: 'Keweke' },
+    )
+  })
+
+  it('keeps quiet about common words and about case alone', () => {
+    assert.equal(nameFixed('vamos haber qué pasa', 'vamos a ver qué pasa'), null)
+    assert.equal(nameFixed('somos keweke', 'somos Keweke'), null)
+  })
+
+  it('leaves alone what the glossary already governs', () => {
+    assert.equal(nameFixed('somos Quehueque', 'somos Keweke', [{ term: 'Keweke', variants: ['quehueque'] }]), null)
+    // A term changed by hand is a judgement about context, not a misspelling.
+    assert.equal(nameFixed('hablamos con Captio', 'hablamos con Kaptio', [{ term: 'Captio' }]), null)
+    assert.notEqual(nameFixed('hablamos con Captio', 'hablamos con Kaptio'), null)
   })
 })

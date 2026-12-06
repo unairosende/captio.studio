@@ -284,6 +284,24 @@
 .toolbar > * { flex: none; white-space: nowrap; }
 .toolbar b { color: var(--ink); font-weight: 500; }
 
+/* Un nombre recién corregido a mano: corregirlo en el resto y recordarlo.
+   Neutro, como todo en el editor: el color es del control de calidad. */
+.respell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  background: var(--s1);
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+  flex: none;
+}
+.respell b { color: var(--ink); font-weight: 500; }
+.respellMuted { color: var(--ink-3); }
+.respellError { color: var(--danger); }
+
 .count {
   display: inline-flex;
   align-items: center;

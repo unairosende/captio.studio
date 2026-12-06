@@ -124,6 +124,24 @@ export function suggestVariants(
     .sort((a, b) => b.count - a.count || a.term.localeCompare(b.term))
 }
 
+/**
+ * The name one hand edit just put right, if it put one right.
+ *
+ * What the editor offers to correct everywhere and remember, the moment it is
+ * corrected, instead of waiting for `suggestVariants` to see it twice. Only a
+ * correction written with a capital: a glossary is for names, and offering
+ * "a ver" for "haber" on every slip would be noise, and wrong if accepted.
+ * Nothing the glossary already governs, as in `suggestVariants`.
+ */
+export function nameFixed(
+  before: string,
+  after: string,
+  glossary: readonly { term?: string; variants?: string[] }[] = [],
+): Substitution | null {
+  const known = new Set(glossary.flatMap(e => [e?.term ?? '', ...(e?.variants ?? [])]).map(fold).filter(Boolean))
+  return substitutions(before, after).find(s => /\p{Lu}/u.test(s.to) && !known.has(fold(s.from))) ?? null
+}
+
 /** How a source line is looked up: by its words, not their case, spacing or line breaks. */
 export const memoryKey = (text: string): string => fold(text)
 

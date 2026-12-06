@@ -78,7 +78,7 @@ export default async function TranslatePage({ searchParams }: Props) {
         id: project.id,
         name: project.name,
         glossary: project.glossary,
-        client: client && { name: client.name, glossary: client.glossary },
+        client: client && { id: client.id, name: client.name, glossary: client.glossary },
         org: { name: org?.name ?? 'la organización', glossary: orgGlossary },
       }}
       sequence={

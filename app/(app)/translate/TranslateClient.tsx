@@ -36,7 +36,7 @@ interface Props {
     name: string
     glossary: GlossaryEntry[]
     /** Who it is for, whose terms it inherits; null when it is for nobody in particular. */
-    client: { name: string; glossary: GlossaryEntry[] } | null
+    client: { id: string; name: string; glossary: GlossaryEntry[] } | null
     /** The organisation's own terms, under the client's. */
     org: { name: string; glossary: GlossaryEntry[] }
   }

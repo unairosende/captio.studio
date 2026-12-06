@@ -163,12 +163,13 @@ interface AppState {
    * Read-only here: it is edited on the project page, because changing it
    * changes every project the client has. Never written back on save.
    */
-  client: { name: string; glossary: GlossaryEntry[] } | null
-  setClient: (client: { name: string; glossary: GlossaryEntry[] } | null) => void
+  client: { id: string; name: string; glossary: GlossaryEntry[] } | null
+  setClient: (client: { id: string; name: string; glossary: GlossaryEntry[] } | null) => void
   /**
    * The organisation's own terms, under the client's and the project's.
    *
-   * Edited on the project page; never written back on save, like the client's.
+   * Edited on the project page, and from a cue when a correction is filed
+   * there; never written back on save, like the client's.
    */
   org: { name: string; glossary: GlossaryEntry[] } | null
   setOrg: (org: { name: string; glossary: GlossaryEntry[] } | null) => void

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
 import CommentsPanel from '@/components/comments/CommentsPanel'
-import { cueCps, qcFor, qcTrack, srtToSec } from '@/lib/subtitles'
+import { cueCps, nameFixed, qcFor, qcTrack, srtToSec, type Substitution } from '@/lib/subtitles'
 import { playheadSeconds, seekTo } from '@/lib/timeline/playhead'
 import { termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 import type { Subtitle } from '@/types/subtitle'
@@ -11,6 +11,7 @@ import type { Subtitle } from '@/types/subtitle'
 import s from './editor.module.css'
 import { PanelRightIcon } from './icons'
 import Intake from './Intake'
+import RespellOffer from './RespellOffer'
 import { langCode, sourceLabel } from './useJobs'
 
 export type Filter = 'warn' | 'error' | 'noted' | null
@@ -151,12 +152,21 @@ export default function CueTable({ userId, filter, onFilter, onImport, viewer, o
     if (col !== 'source' && col !== activeTab) switchToTab(col)
     setEditing({ index, col, caret })
   }
+  // A name just put right by hand, offered to correct everywhere and remember.
+  const [fix, setFix] = useState<Substitution | null>(null)
+
   function commit(index: number, col: Col, text: string) {
     const before = cueOf(col, index)?.text
     if (before === undefined || text === before) return
     // Committed once per edit, not per keystroke, so this is one step back.
     pushUndo()
-    if (col === 'source') updateSource(index, text)
+    if (col === 'source') {
+      updateSource(index, text)
+      // Only the transcription: a variant is how Scribe mishears, and a name
+      // fixed in a translation is a translation's business.
+      const found = nameFixed(before, text, termsInForce({ glossary, client, org }))
+      if (found) setFix(found)
+    }
     else updateSubtitle(col, index, text)
   }
   function finishEdit(index: number) {
@@ -358,6 +368,8 @@ export default function CueTable({ userId, filter, onFilter, onImport, viewer, o
         <button className="btn btn-quiet btn-icon" aria-label={viewer ? 'Plegar el visor' : 'Abrir el visor'} data-cmd={viewer ? 'Plegar el visor' : 'Abrir el visor'}
           aria-pressed={viewer} onClick={onViewer}><PanelRightIcon /></button>
       </div>
+
+      {fix && <RespellOffer key={`${fix.from}→${fix.to}`} fix={fix} onClose={() => setFix(null)} />}
 
       <div className={s.tableWrap} onKeyDown={onKey}>
         <div className="cues" data-view={compare ? 'compare' : undefined} style={{ '--cols': cols } as CSSProperties}>
