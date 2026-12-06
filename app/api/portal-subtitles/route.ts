@@ -1,7 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
 import { authErrorResponse, requireOrgContext, requireUser } from '@/lib/auth/session'
+import { linkForSequence } from '@/lib/db/review-links'
+import { UnknownProjectError } from '@/lib/db/sequences'
 import { portalConfig, readPortalReply, readPortalSend } from '@/lib/portalSend'
+import { SITE_URL } from '@/lib/site'
 
 /**
  * «Enviar al portal»: hand one language's subtitles to the video in Keweke's
@@ -11,6 +14,11 @@ import { portalConfig, readPortalReply, readPortalSend } from '@/lib/portalSend'
  * attached, the portal takes what arrives as Keweke's own, and a language a
  * client already sees is replaced in front of them. Not reachable from a
  * review link, which never has an organisation session.
+ *
+ * With the subtitles goes the client's way into reviewing them: a review link
+ * to this one sequence (linkForSequence), which the portal shows beside the
+ * video. A link to the project would list every sequence in it, and the team
+ * picks the project freely when it imports — other clients' work included.
  */
 export async function POST(req: NextRequest) {
   let ctx, user
@@ -30,6 +38,14 @@ export async function POST(req: NextRequest) {
   const send = readPortalSend(await req.json().catch(() => null))
   if (!send) return NextResponse.json({ error: 'Faltan el vídeo, el idioma o los subtítulos.' }, { status: 400 })
 
+  // A sequence never saved, or deleted meanwhile, sends the subtitles without a review.
+  const link = send.sequence
+    ? await linkForSequence(ctx.orgId, send.sequence, ctx.userId).catch((err: unknown) => {
+        if (err instanceof UnknownProjectError) return null
+        throw err
+      })
+    : null
+
   const res = await fetch(config.url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.key}` },
@@ -43,6 +59,7 @@ export async function POST(req: NextRequest) {
       nombre: send.nombre,
       // Who pressed it, for the portal's record; it grants nothing there.
       autor: user.email,
+      revision: link ? { url: `${SITE_URL}/r/${link.token}/${link.sequence_id}`, caduca: link.expires_at } : null,
     }),
     signal: AbortSignal.timeout(20_000),
   }).catch(() => null)

@@ -22,11 +22,13 @@ import { langCode, tabText } from './useJobs'
  *
  * Once it has gone, the panel says so in a way that can be seen from across
  * the room, and links to the video in the portal when the portal gives one.
+ * The sequence goes too, saved: the portal offers its client a review link to
+ * it from the same video (app/api/portal-subtitles).
  * What it says belongs to the language it was sent in: switch tab and the
  * button is ready for the next one.
  */
 export default function SendToPortal() {
-  const { settings, activeTab, srcLang, sequenceName, subtitles, translations } = useSubtitleStore()
+  const { settings, activeTab, srcLang, sequenceId, sequenceName, subtitles, translations } = useSubtitleStore()
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState<PortalReply & { idioma: string; at: string } | null>(null)
   const [error, setError] = useState<{ idioma: string; text: string } | null>(null)
@@ -46,7 +48,7 @@ export default function SendToPortal() {
     if (!texto || !idioma) return
     setBusy(true)
     setError(null)
-    const r = await send<PortalReply>('/api/portal-subtitles', { project: video.project, file: video.file, idioma, texto, nombre: sequenceName })
+    const r = await send<PortalReply>('/api/portal-subtitles', { project: video.project, file: video.file, idioma, texto, nombre: sequenceName, sequence: sequenceId })
     setBusy(false)
     if (!r.ok) {
       setError({ idioma, text: r.error })
@@ -80,6 +82,7 @@ export default function SendToPortal() {
               : done.publicado === false ? 'Llega oculto: publícalo en el portal cuando quieras que el cliente lo vea.'
                 : 'Si es nuevo, llega oculto: publícalo en el portal cuando quieras que el cliente lo vea.'}
           </span>
+          {sequenceId && <span>Con los subtítulos publicados, el cliente puede revisarlos en captio desde el mismo vídeo.</span>}
           {done.url && <a className="btn" href={done.url} target="_blank" rel="noopener noreferrer">Ver en el portal</a>}
         </div>
       )}

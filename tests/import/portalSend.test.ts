@@ -10,7 +10,8 @@ const texto = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHola\n'
 describe('«Enviar al portal»', () => {
   it('takes a video, a language code and a WebVTT file', () => {
     assert.deepEqual(readPortalSend({ project, file, idioma: 'PT-BR', texto, nombre: ' Spot ' }),
-      { project, file, idioma: 'pt-br', texto, nombre: 'Spot' })
+      { project, file, idioma: 'pt-br', texto, nombre: 'Spot', sequence: null })
+    assert.equal(readPortalSend({ project, file, idioma: 'es', texto, sequence: project })?.sequence, project)
   })
 
   it('refuses anything the portal could not file under a video and a language', () => {

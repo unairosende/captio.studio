@@ -20,6 +20,12 @@ export interface PortalSend {
   texto: string
   /** The sequence's name, for the portal to say where it came from. */
   nombre: string
+  /**
+   * The sequence, for the client's review link the portal shows beside the
+   * video. Unchecked here: linkForSequence refuses anything that is not one of
+   * this organisation's sequences. Null for one never saved.
+   */
+  sequence: string | null
 }
 
 /** The portal's own ceiling for one subtitle file. */
@@ -35,7 +41,8 @@ export function readPortalSend(raw: unknown): PortalSend | null {
   const texto = typeof v.texto === 'string' ? v.texto : ''
   if (!video || !IDIOMA.test(idioma) || !texto.startsWith('WEBVTT') || texto.length > MAX_PORTAL_TEXT) return null
   const nombre = typeof v.nombre === 'string' ? v.nombre.trim().slice(0, 200) : ''
-  return { project: video.project, file: video.file, idioma, texto, nombre }
+  const sequence = typeof v.sequence === 'string' ? v.sequence : null
+  return { project: video.project, file: video.file, idioma, texto, nombre, sequence }
 }
 
 /** What captio tells the person who pressed the button, from the portal's answer. */
