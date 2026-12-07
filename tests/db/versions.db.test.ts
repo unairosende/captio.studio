@@ -8,7 +8,9 @@ import {
   createSequence,
   getVersion,
   listVersions,
+  pruneVersions,
   updateSequence,
+  VERSION_KEEP_DAYS,
 } from '../../lib/db/sequences.ts'
 import { requireDisposableDatabase } from '../support/disposable-db.ts'
 
@@ -161,5 +163,38 @@ describe('versions against a live database', { skip: !HAS_DB && 'DATABASE_URL no
     assert.equal(versions.length, 2, 'the restore is one more version, not the burst rewritten')
     const before = await getVersion(org, s.id, versions[1].id)
     assert.equal((before?.data as ReturnType<typeof at>).subtitles[0].text, 'thirty edits')
+  })
+})
+
+describe('the history a month back', { skip: !HAS_DB && 'DATABASE_URL not set' }, () => {
+  it('keeps the last version of each old day, every numbered one, and all of this month', async () => {
+    const s = await sequence()
+    const old = VERSION_KEEP_DAYS + 5
+    // Written by hand: the point is their age, which no save can give them.
+    const version = (orgId: string, sequenceId: string, daysAgo: number, hour: number, milestone: number | null = null) =>
+      query<{ id: string }>(
+        `insert into sequence_versions (org_id, sequence_id, data, version, milestone, created_at)
+         values ($1, $2, '{}'::jsonb, 1, $3, date_trunc('day', now()) - make_interval(days => $4) + make_interval(hours => $5))
+         returning id`,
+        [orgId, sequenceId, milestone, daysAgo, hour],
+      ).then(r => r[0].id)
+
+    const morning = await version(org, s.id, old, 9)
+    const evening = await version(org, s.id, old, 18)
+    const numbered = await version(org, s.id, old, 8, 1)
+    const recentA = await version(org, s.id, 2, 9)
+    const recentB = await version(org, s.id, 2, 18)
+
+    const project = await createProject(other, { name: 'Ajeno' })
+    const seq = await createSequence(other, { projectId: project.id, name: 'B', data: { subtitles: [] } })
+    const theirs = await version(other, seq.id, old, 9)
+    await version(other, seq.id, old, 18)
+
+    assert.equal(await pruneVersions(org), 1)
+    const left = new Set((await listVersions(org, s.id)).map(v => v.id))
+    assert.ok(!left.has(morning), 'the old morning goes')
+    for (const id of [evening, numbered, recentA, recentB]) assert.ok(left.has(id))
+    // Another organisation's history is its own nightly run's business.
+    assert.ok(await query('select 1 from sequence_versions where id = $1', [theirs]).then(r => r.length === 1))
   })
 })

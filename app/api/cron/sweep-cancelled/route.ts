@@ -9,6 +9,7 @@ import {
 } from '@/lib/db/retention'
 import { retentionWarningEmail, sendMail } from '@/lib/email/send'
 import { forgetExpiredGuests } from '@/lib/db/review-links'
+import { pruneVersions } from '@/lib/db/sequences'
 import { eraseOrganization } from '@/lib/erasure'
 import { RETENTION_DAYS } from '@/lib/retention'
 
@@ -87,11 +88,14 @@ export async function GET(req: NextRequest) {
 
   // ── Forget ─────────────────────────────────────────────────────────────
   // Not about cancelled organisations, but the same promise — keep nothing past
-  // its use — so it rides on the nightly run that already exists.
+  // its use — so it rides on the nightly run that already exists. The autosaved
+  // history is thinned on the same pass (see pruneVersions).
   let guestsForgotten = 0
+  let versionsPruned = 0
   for (const orgId of await listOrganizationIds()) {
     guestsForgotten += await forgetExpiredGuests(orgId)
+    versionsPruned += await pruneVersions(orgId)
   }
 
-  return NextResponse.json({ warned, erased, failed, guestsForgotten })
+  return NextResponse.json({ warned, erased, failed, guestsForgotten, versionsPruned })
 }

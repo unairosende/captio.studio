@@ -506,6 +506,41 @@ async function recordVersion(
   return rows[0] ?? null
 }
 
+/** How long every autosaved version is kept before the history is thinned to one a day. */
+export const VERSION_KEEP_DAYS = 30
+
+/**
+ * Thin out the autosaved history older than VERSION_KEEP_DAYS: of each
+ * sequence's unnumbered versions on a given day, only the day's last is kept.
+ *
+ * Each version is the whole track, a megabyte for a feature in four languages,
+ * and a day's editing leaves dozens; kept for ever they outgrow the database
+ * plan. A month back, what anybody goes looking for is how a day ended.
+ * Numbered versions — v01, v02, what feedback made — are never touched.
+ */
+export async function pruneVersions(orgId: string): Promise<number> {
+  const [row] = await query<{ pruned: number }>(
+    `with pruned as (
+       delete from sequence_versions v
+        where v.org_id = $1
+          and v.milestone is null
+          and v.created_at < now() - make_interval(days => $2)
+          and exists (
+            select 1 from sequence_versions later
+             where later.org_id = $1
+               and later.sequence_id = v.sequence_id
+               and later.milestone is null
+               and later.created_at::date = v.created_at::date
+               and later.created_at > v.created_at
+          )
+        returning 1
+     )
+     select count(*)::int as pruned from pruned`,
+    [requireOrg(orgId), VERSION_KEEP_DAYS],
+  )
+  return row?.pruned ?? 0
+}
+
 /** Snapshot the sequence as it stands, outside any save. */
 export async function snapshotSequence(
   orgId: string,
