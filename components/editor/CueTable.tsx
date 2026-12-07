@@ -112,6 +112,19 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
     return m
   }, [comments])
 
+  /* What review left on each cell, by cue and language ('*' is the cue in
+     general): something still open, or only what is settled. Open wins. */
+  const reviewed = useMemo(() => {
+    const m = new Map<string, Review>()
+    const put = (key: string, open: boolean) => { if (open || !m.has(key)) m.set(key, open ? 'open' : 'done') }
+    comments.forEach(c => put(`${c.cue_index}:${c.lang ?? '*'}`, !c.resolved))
+    return m
+  }, [comments])
+  const reviewOf = (col: Col, index: number): Review | undefined => {
+    const all = reviewed.get(`${index}:*`), own = reviewed.get(`${index}:${col}`)
+    return all === 'open' || own === 'open' ? 'open' : all ?? own
+  }
+
   /* ── Search: marks what it finds, ⏎ jumps ───────────────────────────────── */
 
   const [query, setQuery] = useState('')
@@ -400,7 +413,7 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
                   const y = e.clientY || r.top + 8
                   setCtx({ x, y: Math.min(y, window.innerHeight - 180), index: c.index })
                 }}>
-                <span className="cue-n" title={open ? `${open} comentarios abiertos` : undefined}>{c.index}{open ? <b className={s.dot} /> : null}</span>
+                <span className="cue-n" title={open ? `${open} comentarios abiertos` : undefined}>{c.index}</span>
                 <span className="cue-tc">{c.start}<br />{c.end}</span>
                 {(compare ? allCols : columns).map(col => folded.has(col) ? (
                   <div key={col} className="cue-text" data-folded="" role="button" tabIndex={-1} aria-label={`Desplegar ${label(col)}`} onClick={() => unfold(col)} />
@@ -410,6 +423,7 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
                     text={cueOf(col, c.index)?.text ?? ''}
                     query={needle}
                     qc={compare ? tone(qcByLang.get(col)?.get(c.index)?.status) : undefined}
+                    review={reviewOf(col, c.index)}
                     active={col === activeTab}
                     editing={editing?.index === c.index && editing.col === col ? editing.caret : null}
                     onEdit={caret => startEdit(c.index, col, caret)}
@@ -475,11 +489,15 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
  * lands where the pointer was. It is uncontrolled on purpose: the store hears
  * about the edit once, on leaving, and one edit is one step back.
  */
-function Cell({ text, query, qc, active, editing, onEdit, onCommit, onDone, onTab }: {
+/** A cell's review: something on it still open, or all of it settled. */
+type Review = 'open' | 'done'
+
+function Cell({ text, query, qc, review, active, editing, onEdit, onCommit, onDone, onTab }: {
   text: string
   /** What the search is looking for, lower-cased and trimmed. */
   query: string
   qc?: 'warn' | 'danger'
+  review?: Review
   /** Whether this is the language being corrected: the white column. */
   active: boolean
   /** The caret to start at while this cell is the one being edited, or null. */
@@ -504,7 +522,7 @@ function Cell({ text, query, qc, active, editing, onEdit, onCommit, onDone, onTa
 
   if (editing !== null) {
     return (
-      <div className="cue-text" data-qc={qc} data-active={active || undefined}>
+      <div className="cue-text" data-qc={qc} data-review={review} data-active={active || undefined}>
         <textarea
           ref={ref}
           className="cue-edit"
@@ -539,7 +557,7 @@ function Cell({ text, query, qc, active, editing, onEdit, onCommit, onDone, onTa
   const lines = text.split('\n')
   const over = lines.length - 2
   return (
-    <div className="cue-text" data-qc={qc} data-active={active || undefined}
+    <div className="cue-text" data-qc={qc} data-review={review} data-active={active || undefined}
       data-over={over > 0 ? `+${over} ${over === 1 ? 'línea' : 'líneas'}` : undefined}
       onMouseDown={e => { if (e.button === 0) { e.preventDefault(); onEdit(caretAt(e, e.currentTarget)) } }}>
       {lines.slice(0, 2).map((l, i) => <div key={i}>{highlight(l, query)}</div>)}

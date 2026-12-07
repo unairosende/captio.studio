@@ -442,9 +442,11 @@ textarea.field { height: auto; min-height: calc(var(--ctl) * 2); padding: var(--
 .cue:focus-visible, .cue[data-state="focus"] { outline-offset: -2px; }
 .cue[aria-disabled="true"] { opacity: .45; }
 
-/* El único color de la fila es un punto junto al número: ámbar por encima
-   de la velocidad de lectura, rojo pasado el límite. Un punto y no una
-   barra, porque se ve igual a 3 px del borde que en mitad de una celda. */
+/* El color de la fila tiene dos sitios y no se cruzan. El punto junto al
+   número es del control de calidad: ámbar por encima de la velocidad de
+   lectura, rojo pasado el límite. Un punto y no una barra, porque se ve
+   igual a 3 px del borde que en mitad de una celda. El fondo de la celda es
+   de la revisión (más abajo). */
 .cue-n {
   position: relative;
   height: 100%;
@@ -546,6 +548,14 @@ textarea.field { height: auto; min-height: calc(var(--ctl) * 2); padding: var(--
 .cues:not([data-view="compare"]) .cue-text[data-qc]::before { display: none; }
 .cue-text[data-qc="warn"]::before   { background: var(--warn); }
 .cue-text[data-qc="danger"]::before { background: var(--danger); }
+
+/* La revisión, en el fondo del texto: naranja mientras algo sigue abierto
+   (un comentario, una propuesta del cliente), verde cuando todo está
+   cerrado. En la lista, la sombra agranda el recuadro sin mover la letra. */
+.cue-text[data-review] { border-radius: var(--r-sm); box-shadow: 0 0 0 6px var(--review); background: var(--review); }
+.cue-text[data-review="open"] { --review: var(--accent-bg); }
+.cue-text[data-review="done"] { --review: var(--ok-bg); }
+.cues[data-view="compare"] .cue-text[data-review] { border-radius: 0; box-shadow: none; background: var(--review); }
 .cue-edit {
   display: block;
   width: 100%;

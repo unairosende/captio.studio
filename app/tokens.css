@@ -43,11 +43,15 @@
 
   /* El naranja de Keweke es marca, no mando: el botón primario es tinta y el
      acento queda para el enlace y lo que nombra. Cede dentro del editor:
-     selección y foco son neutros (arriba). El #e8490a de allí da 3,9:1 sobre
+     selección y foco son neutros (arriba); allí solo pinta, en el fondo de
+     una celda, lo que la revisión tiene abierto. El #e8490a de allí da 3,9:1 sobre
      blanco; como texto, en claro se lee uno más oscuro. */
   --accent: light-dark(#c2410c, #f26a33);
+  --accent-bg: color-mix(in srgb, var(--accent) 12%, transparent);
 
-  /* Semánticos, reservados al control de calidad. No decoran: son datos. */
+  /* Semánticos, reservados al control de calidad. No decoran: son datos.
+     El fondo verde es además lo cerrado en la revisión: un comentario
+     resuelto, una propuesta aplicada. */
   --ok:     light-dark(#047857, #10b981);
   --warn:   light-dark(#b45309, #d97706);
 

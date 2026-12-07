@@ -107,8 +107,10 @@ verdad: si algo no está allí, no existe.** Reglas que evitan volver al desorde
   `aria-busy`, no otro texto.
 - Componente que aparece dos veces, componente que se extrae. Un diálogo es
   `components/Dialog.tsx`: velo, panel, Esc y foco de vuelta van dentro.
-- El acento cede dentro del editor: selección y foco neutros; ámbar, rojo y
-  verde son del control de calidad y de nadie más.
+- El acento cede dentro del editor: selección y foco neutros. El color de
+  la tabla tiene dos sitios que no se cruzan: el punto junto al número es del
+  control de calidad (ámbar, rojo) y de nadie más; el fondo de la celda es de
+  la revisión (naranja del acento, algo abierto; verde, todo cerrado).
 - La interfaz habla español. Los errores de Better Auth se traducen por su
   código, no por su mensaje.
 

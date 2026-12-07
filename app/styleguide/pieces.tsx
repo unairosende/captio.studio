@@ -62,6 +62,8 @@ export const CUES: {
   n: number; tin: string; tout: string
   es: [string, string]; en: [string, string]
   cps: string; chars: string; qc: Qc
+  /** What review left on the text: something open, or all of it settled. */
+  review?: 'open' | 'done'
 }[] = [
   {
     n: 1, tin: '00:00:03,360', tout: '00:00:08,960',
@@ -73,7 +75,7 @@ export const CUES: {
     n: 2, tin: '00:00:16,800', tout: '00:00:19,280',
     es: ['Cuando empecé a trabajar aquí,', 'hace veinticuatro años'],
     en: ['When I started working here,', 'about twenty-four years ago now,'],
-    cps: '21,4', chars: '32/46', qc: 'warn',
+    cps: '21,4', chars: '32/46', qc: 'warn', review: 'open',
   },
   {
     n: 3, tin: '00:00:19,480', tout: '00:00:22,600',
@@ -85,7 +87,7 @@ export const CUES: {
     n: 4, tin: '00:00:22,880', tout: '00:00:25,440',
     es: ['Aquí se cuida cada cepa', 'como si fuera la única.'],
     en: ['Here every vine is tended', 'as if it were the only one.'],
-    cps: '13,2', chars: '27/46', qc: 'ok',
+    cps: '13,2', chars: '27/46', qc: 'ok', review: 'done',
   },
 ]
 
@@ -103,7 +105,7 @@ function CueRow({ c, selected = false, editing = false, busy = false, ...rest }:
         ? <div className="cue-text"><span className="skeleton" style={{ width: '70%' }} /><span className="skeleton" style={{ width: '85%' }} /></div>
         : editing
           ? <div className="cue-text" data-active=""><textarea className="cue-edit" defaultValue={c.es.join('\n')} wrap="off" aria-label="Texto del cue" readOnly /></div>
-          : <div className="cue-text"><div>{c.es[0]}</div><div>{c.es[1]}</div></div>}
+          : <div className="cue-text" data-review={c.review}><div>{c.es[0]}</div><div>{c.es[1]}</div></div>}
       <span className="cue-stat">{busy ? '—' : c.cps}</span>
       <span className="cue-stat">{busy ? '—' : c.chars}</span>
     </div>
@@ -127,7 +129,9 @@ function CueHead() {
 }
 
 /** La fila 1 va seleccionada a propósito, pegada a la fila 2 con aviso: si las
- *  dos se parecen, el acento no ha cedido. */
+ *  dos se parecen, el acento no ha cedido. La 2 tiene además un comentario
+ *  abierto y la 4 uno resuelto: el punto es del control de calidad y el fondo
+ *  de la revisión, y no se confunden. */
 export function CueTable({ className = '' }: { className?: string }) {
   return (
     <div className={`cues ${className}`} style={{ '--cols': '36px 116px minmax(0, 1fr) 52px 56px' } as CSSProperties}>

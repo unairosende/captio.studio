@@ -335,8 +335,6 @@
 .searchN { min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
 .keys { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 
-/* Un cue con un hilo abierto lo dice con un punto tras el número. */
-.dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--ink); margin-left: 4px; vertical-align: middle; }
 
 .tableWrap { flex: 1; min-height: 0; overflow: auto; }
 /* overflow visible, o la cabecera pegajosa se pega a la rejilla y no al scroll. */
