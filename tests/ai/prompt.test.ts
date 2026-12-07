@@ -206,7 +206,7 @@ describe('parseTranslationResponse', () => {
     // caller can ask again about a smaller batch around it.
     assert.throws(
       () => parseTranslationResponse('[{"n":17,"text":"one two"}]', numbers, cues),
-      (e: Error) => e instanceof TranslationFormatError && /subtitle 18/.test(e.message),
+      (e: Error) => e instanceof TranslationFormatError && /cue 18/.test(e.message),
     )
   })
 
@@ -215,18 +215,18 @@ describe('parseTranslationResponse', () => {
     // in the neighbour.
     assert.throws(
       () => parseTranslationResponse('[{"n":17,"text":"one two"},{"n":18,"text":""}]', numbers, cues),
-      (e: Error) => e instanceof TranslationFormatError && /subtitle 18/.test(e.message),
+      (e: Error) => e instanceof TranslationFormatError && /cue 18/.test(e.message),
     )
   })
 
   it('rejects a split, whether it repeats a number or invents one', () => {
     assert.throws(
       () => parseTranslationResponse('[{"n":17,"text":"o"},{"n":17,"text":"ne"},{"n":18,"text":"two"}]', numbers, cues),
-      (e: Error) => e instanceof TranslationFormatError && /17 twice/.test(e.message),
+      (e: Error) => e instanceof TranslationFormatError && /cue 17 dos veces/.test(e.message),
     )
     assert.throws(
       () => parseTranslationResponse('[{"n":17,"text":"one"},{"n":18,"text":"two"},{"n":19,"text":"three"}]', numbers, cues),
-      (e: Error) => e instanceof TranslationFormatError && /subtitle 19/.test(e.message),
+      (e: Error) => e instanceof TranslationFormatError && /cue 19/.test(e.message),
     )
   })
 

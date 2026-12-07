@@ -43,7 +43,7 @@ export async function askInHalves<T>(
 
     const width = to - from
     if (width < 2 || callsLeft < 2) {
-      throw lastRefusal ?? new TranslationFormatError('the model would not answer this batch')
+      throw lastRefusal ?? new TranslationFormatError('El modelo no respondió a este lote.')
     }
     const mid = from + Math.ceil(width / 2)
     return [...(await run(from, mid, 1)), ...(await run(mid, to, 1))]

@@ -538,7 +538,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     if (err instanceof TranslationFormatError) {
       // The caller can retry this one; it is the model misbehaving, not the request.
-      return NextResponse.json({ error: err.message }, { status: 502 })
+      return NextResponse.json({ error: `${err.message} Vuelve a intentarlo.` }, { status: 502 })
     }
     // A provider that would not answer, or our own failure. Its words went
     // straight to the editor before — in English, naming the fallback the

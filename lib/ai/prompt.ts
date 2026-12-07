@@ -526,11 +526,11 @@ function jsonArray(raw: string): unknown[] {
   try {
     parsed = JSON.parse(cleaned)
   } catch {
-    throw new TranslationFormatError(`model returned malformed JSON — ${cleaned.slice(0, 120)}`)
+    throw new TranslationFormatError(`El modelo devolvió un JSON mal formado: «${cleaned.slice(0, 120)}».`)
   }
 
   if (!Array.isArray(parsed)) {
-    throw new TranslationFormatError('model returned something other than an array')
+    throw new TranslationFormatError('El modelo devolvió algo que no es una lista de cues.')
   }
   return parsed
 }
@@ -558,13 +558,13 @@ export function parseTranslationResponse(raw: string, numbers: number[], cues: s
   for (const entry of jsonArray(raw)) {
     const { n, text } = (entry ?? {}) as Record<string, unknown>
     if (typeof n !== 'number' || typeof text !== 'string') {
-      throw new TranslationFormatError('model returned an entry without "n" and "text"')
+      throw new TranslationFormatError('El modelo devolvió una entrada sin número de cue o sin texto.')
     }
     if (!inBatch.has(n)) {
-      throw new TranslationFormatError(`model returned subtitle ${n}, which is not in this batch — it split one`)
+      throw new TranslationFormatError(`El modelo devolvió el cue ${n}, que no está en este lote: partió uno.`)
     }
     if (byNumber.has(n)) {
-      throw new TranslationFormatError(`model returned subtitle ${n} twice — it split it`)
+      throw new TranslationFormatError(`El modelo devolvió el cue ${n} dos veces: lo partió.`)
     }
     byNumber.set(n, text)
   }
@@ -574,7 +574,7 @@ export function parseTranslationResponse(raw: string, numbers: number[], cues: s
   const missing = numbers.filter((n, i) => !isBlank(cues[i]) && isBlank(byNumber.get(n)))
   if (missing.length) {
     throw new TranslationFormatError(
-      `model returned nothing for subtitle ${missing.join(', ')} — it merged it into a neighbour`,
+      `El modelo no devolvió nada para el cue ${missing.join(', ')}: lo juntó con uno vecino.`,
     )
   }
 
