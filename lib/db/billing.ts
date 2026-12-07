@@ -370,6 +370,15 @@ export async function trialMediaSeconds(orgId: string): Promise<number> {
   return Number(row?.total ?? 0)
 }
 
+/** Everything spent at our providers for this organisation, ever: the trial's ceiling has no clock. */
+export async function totalCostUsd(orgId: string): Promise<number> {
+  const row = await queryOne<{ total: string }>(
+    `select coalesce(sum(cost_usd), 0) as total from usage_events where org_id = $1`,
+    [requireOrg(orgId)],
+  )
+  return Number(row?.total ?? 0)
+}
+
 /** Spend in the current calendar month, for quota enforcement. */
 export async function currentMonthCostUsd(orgId: string): Promise<number> {
   const row = await queryOne<{ total: string }>(

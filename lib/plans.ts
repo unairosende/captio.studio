@@ -30,6 +30,15 @@ export const TRIAL = {
    * to spend our provider credit, not to ration the demonstration.
    */
   mediaMinutes: 30,
+  /**
+   * What the trial may spend at our providers, in dollars, ever.
+   *
+   * The minutes do not bound it: re-transcribing an upload already paid for,
+   * or running the correction pass over and over, spends no minutes and every
+   * time costs us. Eighteen times what a whole honest trial costs, so nobody
+   * trying the product meets it; an account opened to burn credit does.
+   */
+  maxCostUsd: 2,
 } as const
 
 /**

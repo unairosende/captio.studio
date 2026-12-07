@@ -5,9 +5,10 @@ import {
   allowanceFor,
   monthlyFrom,
   paywallResponse,
+  spendCapUsd,
   type Entitlement,
 } from '../../lib/entitlement.ts'
-import { PLANS } from '../../lib/plans.ts'
+import { PLANS, TRIAL } from '../../lib/plans.ts'
 
 /**
  * The plans sell minutes of material a month, and /pricing prints the figure.
@@ -149,5 +150,26 @@ describe('the wall a subscriber sees', () => {
 
     assert.match(body.error, /export/i)
 
+  })
+})
+
+describe('the most an organisation may cost us', () => {
+  it('caps the trial for good and a plan at what it is sold for', () => {
+    const trial: Entitlement = { status: 'trial', plan: 'prueba', remaining: { mediaSeconds: 600 }, monthly: null }
+    assert.equal(spendCapUsd(trial), TRIAL.maxCostUsd)
+    assert.equal(spendCapUsd({ status: 'subscribed', plan: individual.name, remaining: null, monthly: null }), individual.price)
+  })
+
+  it('leaves our own organisations and a plan it cannot price uncapped', () => {
+    assert.equal(spendCapUsd({ status: 'subscribed', plan: 'ilimitado', remaining: null, monthly: null }), null)
+    assert.equal(spendCapUsd({ status: 'subscribed', plan: 'Retirado', remaining: null, monthly: null }), null)
+  })
+
+  it('says which ceiling it was, trial or month', async () => {
+    const base = { allowed: false, status: 'spend-cap' as const, kind: 'translate' as const, monthly: null }
+    const trialWall = await paywallResponse({ ...base, remaining: { mediaSeconds: 60 } }).json()
+    const planWall = await paywallResponse({ ...base, remaining: null }).json()
+    assert.match(trialWall.error, /prueba/)
+    assert.match(planWall.error, /este mes/)
   })
 })

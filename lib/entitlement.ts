@@ -1,8 +1,10 @@
 import type { Plan } from '@/types/subtitle'
 
 import {
+  currentMonthCostUsd,
   currentMonthMediaSeconds,
   getLiveSubscription,
+  totalCostUsd,
   trialMediaSeconds,
   type UsageKind,
 } from './db/billing.ts'
@@ -57,7 +59,7 @@ export interface MonthlyAllowance {
 
 export interface Allowance {
   allowed: boolean
-  status: 'subscribed' | 'trial' | 'exhausted' | 'over-plan'
+  status: 'subscribed' | 'trial' | 'exhausted' | 'over-plan' | 'spend-cap'
   /** What was being asked for — the message depends on it. */
   kind: UsageKind
   /** Null when a subscription, rather than the trial, is what is being spent. */
@@ -133,7 +135,33 @@ export async function getEntitlement(orgId: string): Promise<Entitlement> {
 }
 
 export async function checkAllowance(orgId: string, kind: UsageKind): Promise<Allowance> {
-  return allowanceFor(await getEntitlement(orgId), kind)
+  const entitlement = await getEntitlement(orgId)
+  const allowance = allowanceFor(entitlement, kind)
+  if (!allowance.allowed) return allowance
+
+  const cap = spendCapUsd(entitlement)
+  if (cap === null) return allowance
+  const spent = entitlement.status === 'trial' ? await totalCostUsd(orgId) : await currentMonthCostUsd(orgId)
+  return spent >= cap ? { ...allowance, allowed: false, status: 'spend-cap' } : allowance
+}
+
+/**
+ * The most an organisation may cost us at our providers: the trial ever, a plan
+ * in a calendar month. Null for no ceiling.
+ *
+ * The minutes alone do not bound it. Re-transcribing an upload already paid
+ * for, or running the correction pass again and again, spends no minutes and
+ * costs us every time. A plan's ceiling is what it is sold for, read as
+ * dollars: whatever happens, an account never costs more than it brings in.
+ * Our own organisations, and a plan this build cannot price, have none — the
+ * same reasoning as their minutes (see getEntitlement).
+ *
+ * Only real while PRICES is set in production: with no prices every call costs
+ * zero and the ceiling is never reached.
+ */
+export function spendCapUsd(entitlement: Entitlement): number | null {
+  if (entitlement.status === 'trial') return TRIAL.maxCostUsd
+  return PLANS.find(p => p.name === entitlement.plan)?.price ?? null
 }
 
 /**
@@ -189,7 +217,13 @@ export function allowanceFor(entitlement: Entitlement, kind: UsageKind): Allowan
  */
 export function paywallResponse(allowance: Allowance): Response {
   const error =
-    allowance.status === 'over-plan' && allowance.monthly
+    allowance.status === 'spend-cap' && allowance.remaining
+      ? 'Tu prueba gratuita ha llegado al límite de uso de IA que incluye. ' +
+        'Suscríbete para lanzar trabajos nuevos — tus proyectos se quedan donde están y siguen exportándose.'
+      : allowance.status === 'spend-cap'
+      ? 'Tu organización ha llegado al límite de uso de IA de este mes. Vuelve a estar disponible ' +
+        'el mes que viene; si lo necesitas antes, escríbenos — tus proyectos se quedan donde están y siguen exportándose.'
+      : allowance.status === 'over-plan' && allowance.monthly
       ? `Tu plan ${allowance.monthly.plan} incluye ` +
         `${allowance.monthly.limit.toLocaleString('es-ES')} minutos de material al mes, ` +
         'y los de este mes están gastados. La cuota vuelve a empezar el mes que viene, ' +
