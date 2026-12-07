@@ -4,6 +4,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 
 import { PanelBottomIcon } from '@/components/editor/icons'
 import LangPicker from '@/components/editor/LangPicker'
+import { initials } from '@/lib/initials'
 
 import s from './styleguide.module.css'
 
@@ -64,12 +65,14 @@ export const CUES: {
   cps: string; chars: string; qc: Qc
   /** What review left on the text: something open, or all of it settled. */
   review?: 'open' | 'done'
+  /** Who last wrote it, as its corner says: name and when, for the hover. */
+  by?: { name: string; when: string }
 }[] = [
   {
     n: 1, tin: '00:00:03,360', tout: '00:00:08,960',
     es: ['Tienes un sentimiento que las cosas cuestan', 'más a veces de conservar que de enamorarse.'],
     en: ['You get the feeling that sometimes', 'things cost more to hold on to than to fall in love.'],
-    cps: '15,5', chars: '43/46', qc: 'ok',
+    cps: '15,5', chars: '43/46', qc: 'ok', by: { name: 'Bea Ruiz', when: 'hace 2 horas' },
   },
   {
     n: 2, tin: '00:00:16,800', tout: '00:00:19,280',
@@ -105,7 +108,7 @@ function CueRow({ c, selected = false, editing = false, busy = false, ...rest }:
         ? <div className="cue-text"><span className="skeleton" style={{ width: '70%' }} /><span className="skeleton" style={{ width: '85%' }} /></div>
         : editing
           ? <div className="cue-text" data-active=""><textarea className="cue-edit" defaultValue={c.es.join('\n')} wrap="off" aria-label="Texto del cue" readOnly /></div>
-          : <div className="cue-text" data-review={c.review}><div>{c.es[0]}</div><div>{c.es[1]}</div></div>}
+          : <div className="cue-text" data-review={c.review}><div>{c.es[0]}</div><div>{c.es[1]}</div>{c.by && <span className="cue-by" title={`${c.by.name} · ${c.by.when}`}>{initials(c.by.name)}</span>}</div>}
       <span className="cue-stat">{busy ? '—' : c.cps}</span>
       <span className="cue-stat">{busy ? '—' : c.chars}</span>
     </div>

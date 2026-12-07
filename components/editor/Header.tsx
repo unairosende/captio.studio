@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import Dialog from '@/components/Dialog'
 import { api } from '@/lib/api'
 import { signOut as endSession } from '@/lib/auth/client'
+import { initials } from '@/lib/initials'
 import { onlyTheAdmin } from '@/lib/sequence-admin'
 import { canAdmin, useSubtitleStore } from '@/store/useSubtitleStore'
 
@@ -143,10 +144,8 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
     router.refresh()
   }
 
-  // Two letters from the name — first and last word — or the start of the
-  // address when the account was created without one.
-  const words = user.name.trim().split(/\s+/).filter(Boolean)
-  const initials = (words.length >= 2 ? words[0][0] + words[words.length - 1][0] : (words[0] ?? user.email).slice(0, 2)).toUpperCase()
+  // The address stands in when the account was created without a name.
+  const mine = initials(user.name, user.email)
   const savedLabel = save.busy
     ? 'guardando…'
     : save.dirty
@@ -225,7 +224,7 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
       <div className={s.headEnd}>
         <div className={s.anchor}>
           <button className={s.avatar} onClick={() => setMeMenu(v => !v)} aria-label="Cuenta" aria-expanded={meMenu} title={user.email}>
-            {initials}
+            {mine}
           </button>
           {meMenu && (
             <div className={`menu ${s.pop}`} role="menu">

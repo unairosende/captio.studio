@@ -6,6 +6,7 @@ import { getOrgGlossary } from '@/lib/db/org-glossary'
 import { getOrganization, listMembers } from '@/lib/db/organizations'
 import { listComments } from '@/lib/db/comments'
 import { listProposals } from '@/lib/db/suggestions'
+import { listCueAuthors } from '@/lib/db/authors'
 import { getProject } from '@/lib/db/projects'
 import { getSequence } from '@/lib/db/sequences'
 import { getEntitlement } from '@/lib/entitlement'
@@ -54,11 +55,12 @@ export default async function TranslatePage({ searchParams }: Props) {
   //
   // Not the gate itself. The gate lives in the API routes, because a limit
   // enforced by the page that draws the button is not a limit.
-  const [project, entitlement, comments, proposals, playback, org, orgGlossary, members] = await Promise.all([
+  const [project, entitlement, comments, proposals, authors, playback, org, orgGlossary, members] = await Promise.all([
     getProject(orgId, projectId),
     getEntitlement(orgId),
     sequence ? listComments(orgId, sequence.id) : Promise.resolve([]),
     sequence ? listProposals(orgId, sequence.id) : Promise.resolve([]),
+    sequence ? listCueAuthors(orgId, sequence.id) : Promise.resolve([]),
     sequence ? sequencePlayback(orgId, sequence.id) : Promise.resolve(null),
     getOrganization(orgId),
     getOrgGlossary(orgId),
@@ -96,6 +98,7 @@ export default async function TranslatePage({ searchParams }: Props) {
           admin: { id: sequence.admin_id, name: sequence.admin_name ?? null },
           comments,
           proposals,
+          authors,
           playback,
         }
       }

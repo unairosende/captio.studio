@@ -8,7 +8,7 @@ import type {
   Subtitle, TranslationStore, BackTranslationStore, ViewMode,
 } from '../types/subtitle.ts'
 import type { GlossaryEntry, ReviewNote } from '../lib/ai/prompt.ts'
-import type { AnchorEdit, AnchorOp, ProjectComment, Proposal } from '../types/comment.ts'
+import type { AnchorEdit, AnchorOp, CueAuthor, ProjectComment, Proposal } from '../types/comment.ts'
 import type { Playback } from '../types/media.ts'
 import { deleteAnchors, splitAnchors } from '../types/comment.ts'
 import { canAdminSequence } from '../lib/sequence-admin.ts'
@@ -109,7 +109,7 @@ interface TranslationJob {
 }
 
 /** What a save request was built from — compared with the store when it returns. */
-export type Sent = Pick<AppState, 'subtitles' | 'translations' | 'glossary' | 'sequenceName' | 'mediaId' | 'anchorOps' | 'settings' | 'srcLang'>
+export type Sent = Pick<AppState, 'subtitles' | 'translations' | 'glossary' | 'sequenceName' | 'mediaId' | 'anchorOps' | 'settings' | 'srcLang' | 'loads'>
 
 /** Whether anything a save carries is different now from what `sent` carried. */
 export const changedSince = (sent: Sent, now: Sent): boolean =>
@@ -283,6 +283,15 @@ interface AppState {
   comments: ProjectComment[]
   /** The clients' corrections on the open sequence, waiting or applied: they follow their cue as comments do. */
   proposals: Proposal[]
+  /** Who last wrote each line, as the last save or opening read it; they follow their cue as comments do. */
+  authors: CueAuthor[]
+  /**
+   * Bumped by a file loaded over the track. A save made since says so, and
+   * the server credits nobody with those lines (lib/subtitles/authors.ts).
+   */
+  loads: number
+  /** `loads` as of the last save or opening. */
+  savedLoads: number
   /**
    * Renumberings made since the last save, in the order they happened.
    *
@@ -309,12 +318,14 @@ interface AppState {
     srcLang?: string | null
     /** Who administers it, as the server read it. */
     admin?: { id: string | null; name: string | null }
+    authors?: CueAuthor[]
   }) => void
   /**
    * The save came back. `sent` is the state the request was built from, when
    * it differs from now — an autosave goes out while somebody keeps typing.
+   * `authors` is who wrote each line as that save left them.
    */
-  markSaved: (id: string, name: string, version: number, sent?: Sent) => void
+  markSaved: (id: string, name: string, version: number, sent?: Sent, authors?: CueAuthor[]) => void
   /** A blank sequence in the given project. The glossary is the project's, so it stays. */
   newSequence: (project: { id: string; name: string; glossary?: GlossaryEntry[] }) => void
   setSequenceName: (name: string) => void
@@ -431,6 +442,9 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
   renumbered: 0,
   comments: [],
   proposals: [],
+  authors: [],
+  loads: 0,
+  savedLoads: 0,
   anchorOps: [],
 
   openSequence: s => set(st => ({
@@ -463,24 +477,30 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     // closed have nothing to do with the one being opened.
     comments: [],
     proposals: [],
+    authors: s.authors ?? [],
+    savedLoads: st.loads,
     anchorOps: [],
   })),
 
   // The anchors that went with the save are done, so replaying them would move
   // every comment a second time. Anything changed while the request was in
   // flight did not go, and stays unsaved — with the anchors it added.
-  markSaved: (id, name, version, sent) =>
+  markSaved: (id, name, version, sent, authors) =>
     set(s => {
       const was = sent ?? s
       const later = changedSince(was, s)
+      const since = s.anchorOps.slice(was.anchorOps.length)
       return {
+        // As the save left them, moved by whatever was split or deleted since it went.
+        authors: authors ? since.reduce(reanchor, authors) : s.authors,
+        savedLoads: was.loads,
         sequenceId: id,
         sequenceName: s.sequenceName === was.sequenceName ? name : s.sequenceName,
         sequenceVersion: version,
         savedSrcLang: was.srcLang,
         dirty: later,
         glossaryDirty: s.glossaryDirty && s.glossary !== was.glossary,
-        anchorOps: s.anchorOps.slice(was.anchorOps.length),
+        anchorOps: since,
       }
     }),
 
@@ -514,6 +534,8 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     future: [],
     comments: [],
     proposals: [],
+    authors: [],
+    savedLoads: st.loads,
     anchorOps: [],
   })),
 
@@ -538,12 +560,15 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     future: [],
     anchorOps: [],
     renumbered: s.renumbered + 1,
+    authors: [],
+    loads: s.loads + 1,
     dirty: true,
   })),
 
   clearAll: () => set({
     subtitles: [],
     translations: {},
+    authors: [],
     backTranslations: {},
     reviewNotes: {},
     activeTab: 'source',
@@ -594,7 +619,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       // Taking back a split has to take back the renumbering with it, or the
       // comments stay one line below where they belong.
       ...(back
-        ? { comments: reanchor(s.comments, back), proposals: reanchor(s.proposals, back), anchorOps: [...s.anchorOps, back], renumbered: s.renumbered + 1 }
+        ? { comments: reanchor(s.comments, back), proposals: reanchor(s.proposals, back), authors: reanchor(s.authors, back), anchorOps: [...s.anchorOps, back], renumbered: s.renumbered + 1 }
         : {}),
       // Undoing back to the saved state still counts as unsaved: the store
       // does not know which snapshot the database holds, and claiming "saved"
@@ -612,7 +637,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       future: s.future.slice(0, -1),
       past: [...s.past, { ...snapshot(s), edit: next.edit }],
       ...(again
-        ? { comments: reanchor(s.comments, again), proposals: reanchor(s.proposals, again), anchorOps: [...s.anchorOps, again], renumbered: s.renumbered + 1 }
+        ? { comments: reanchor(s.comments, again), proposals: reanchor(s.proposals, again), authors: reanchor(s.authors, again), anchorOps: [...s.anchorOps, again], renumbered: s.renumbered + 1 }
         : {}),
       dirty: true,
     }
@@ -653,6 +678,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       ...structural(s, subs => splitCue(subs, index, atSec)),
       comments: reanchor(s.comments, edit.op),
       proposals: reanchor(s.proposals, edit.op),
+      authors: reanchor(s.authors, edit.op),
       anchorOps: [...s.anchorOps, edit.op],
       renumbered: s.renumbered + 1,
     }))
@@ -665,6 +691,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       ...structural(s, subs => deleteCue(subs, index)),
       comments: reanchor(s.comments, edit.op),
       proposals: reanchor(s.proposals, edit.op),
+      authors: reanchor(s.authors, edit.op),
       anchorOps: [...s.anchorOps, edit.op],
       renumbered: s.renumbered + 1,
     }))

@@ -503,6 +503,24 @@ textarea.field { height: auto; min-height: calc(var(--ctl) * 2); padding: var(--
   color: var(--danger);
 }
 
+/* Quién escribió la línea por última vez, en la esquina de arriba: iniciales
+   en gris, sin color — el fondo de la celda es de la revisión y el punto, del
+   control de calidad. El nombre y cuándo, al pasar por encima. La primera
+   línea le deja sitio para no quedar debajo. */
+.cue-by {
+  position: absolute;
+  right: var(--sp-1);
+  top: 0;
+  padding-left: var(--sp-1);
+  background: inherit;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  line-height: 18px;
+  color: var(--ink-3);
+  cursor: default;
+}
+.cue-text:has(> .cue-by) > div:first-of-type { padding-right: var(--sp-6); }
+
  /* La fila de pestañas es la cabecera de la tabla: va dentro de la rejilla,
    con las mismas columnas que las filas, y pegada arriba al hacer scroll.
    Con un idioma a la vista, las pestañas se alinean en la columna del texto;

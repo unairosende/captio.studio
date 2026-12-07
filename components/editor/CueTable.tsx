@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
+import { ago } from '@/lib/ago'
+import { initials } from '@/lib/initials'
 import { shortLang } from '@/lib/lang'
 import { cueCps, nameFixed, qcFor, srtToSec, type Substitution } from '@/lib/subtitles'
 import { playheadSeconds, seekTo } from '@/lib/timeline/playhead'
@@ -48,7 +50,7 @@ interface Editing { index: number; col: Col; caret: number }
  */
 export default function CueTable({ filter, onFilter, onImport, onComment, viewer, onViewer }: Props) {
   const {
-    subtitles, translations, activeTab, viewMode, settings, srcLang, glossary, client, org, comments, proposals, reviewNotes, translateJob, sequenceId,
+    subtitles, translations, activeTab, viewMode, settings, srcLang, glossary, client, org, comments, proposals, authors, reviewNotes, translateJob, sequenceId,
     selected, select, switchToTab, closeTab, setViewMode, updateSubtitle, updateSource, pushUndo, splitSubtitle, deleteSubtitle, admin,
   } = useSubtitleStore()
   const mayAdmin = useSubtitleStore(canAdmin)
@@ -129,6 +131,16 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
     proposals.forEach(p => put(`${p.cue_index}:${p.lang}`, !p.applied_at))
     return m
   }, [comments, proposals])
+  /* Who last wrote each cell, by cue and language: initials in its corner,
+     the name and when on hover. A client says so instead of when. */
+  const byCell = useMemo(() => {
+    const m = new Map<string, By>()
+    authors.forEach(a => {
+      if (a.name) m.set(`${a.cue_index}:${a.lang}`, { initials: initials(a.name), title: `${a.name} · ${a.guest ? 'cliente' : ago(a.at)}` })
+    })
+    return m
+  }, [authors])
+
   const reviewOf = (col: Col, index: number): Review | undefined => {
     const all = reviewed.get(`${index}:*`), own = reviewed.get(`${index}:${col}`)
     return all === 'open' || own === 'open' ? 'open' : all ?? own
@@ -441,6 +453,7 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
                     query={needle}
                     qc={compare ? tone(qcByLang.get(col)?.get(c.index)?.status) : undefined}
                     review={reviewOf(col, c.index)}
+                    by={byCell.get(`${c.index}:${col}`)}
                     active={col === activeTab}
                     editing={editing?.index === c.index && editing.col === col ? editing.caret : null}
                     onEdit={caret => startEdit(c.index, col, caret)}
@@ -509,12 +522,16 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
 /** A cell's review: something on it still open, or all of it settled. */
 type Review = 'open' | 'done'
 
-function Cell({ text, query, qc, review, active, editing, onEdit, onCommit, onDone, onTab }: {
+/** Who last wrote a cell, as its corner shows it. */
+type By = { initials: string; title: string }
+
+function Cell({ text, query, qc, review, by, active, editing, onEdit, onCommit, onDone, onTab }: {
   text: string
   /** What the search is looking for, lower-cased and trimmed. */
   query: string
   qc?: 'warn' | 'danger'
   review?: Review
+  by?: By
   /** Whether this is the language being corrected: the white column. */
   active: boolean
   /** The caret to start at while this cell is the one being edited, or null. */
@@ -578,6 +595,7 @@ function Cell({ text, query, qc, review, active, editing, onEdit, onCommit, onDo
       data-over={over > 0 ? `+${over} ${over === 1 ? 'línea' : 'líneas'}` : undefined}
       onMouseDown={e => { if (e.button === 0) { e.preventDefault(); onEdit(caretAt(e, e.currentTarget)) } }}>
       {lines.slice(0, 2).map((l, i) => <div key={i}>{highlight(l, query)}</div>)}
+      {by && <span className="cue-by" title={by.title}>{by.initials}</span>}
     </div>
   )
 

@@ -19,7 +19,7 @@ import type { GlossaryEntry } from '@/lib/ai/prompt'
 import type { Entitlement } from '@/lib/entitlement'
 import type { SequenceSettings } from '@/lib/subtitles/settings'
 import { useSubtitleStore } from '@/store/useSubtitleStore'
-import type { ProjectComment, Proposal } from '@/types/comment'
+import type { CueAuthor, ProjectComment, Proposal } from '@/types/comment'
 import type { Playback } from '@/types/media'
 import type { Subtitle, TranslationStore } from '@/types/subtitle'
 
@@ -59,6 +59,8 @@ interface Props {
     translations: TranslationStore
     comments: ProjectComment[]
     proposals: Proposal[]
+    /** Who last wrote each line (lib/db/authors.ts). */
+    authors: CueAuthor[]
     /** Its upload, signed on the server, when there is one to play. */
     playback: Playback | null
     settings: SequenceSettings
@@ -136,6 +138,7 @@ export default function TranslateClient({ user, members, entitlement, project, s
         settings: sequence.settings,
         srcLang: sequence.srcLang,
         admin: sequence.admin,
+        authors: sequence.authors,
         projectId: project.id,
         projectName: project.name,
         glossary: project.glossary,

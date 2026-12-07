@@ -6,7 +6,7 @@ import type { GlossaryEntry } from '@/lib/ai/prompt'
 import { api, send } from '@/lib/api'
 import { readSettings } from '@/lib/subtitles'
 import { changedSince, reopened, type Sent, useSubtitleStore } from '@/store/useSubtitleStore'
-import type { ProjectComment, Proposal } from '@/types/comment'
+import type { CueAuthor, ProjectComment, Proposal } from '@/types/comment'
 import type { Playback } from '@/types/media'
 import type { Subtitle, TranslationStore } from '@/types/subtitle'
 
@@ -91,9 +91,11 @@ export function useSave() {
       ...(id ? {} : { projectId: st.projectId }),
       ...(id && !force ? { version: st.sequenceVersion } : {}),
       ...(id && st.anchorOps.length ? { anchorOps: st.anchorOps } : {}),
+      // A file went in over the track since the last save: nobody wrote it here.
+      ...(id && st.loads !== st.savedLoads ? { replaced: true } : {}),
       ...(st.mediaId ? { mediaId: st.mediaId } : {}),
     }
-    const r = await send<{ sequence: Saved }>(id ? `/api/sequences/${id}` : '/api/sequences', payload, id ? 'PATCH' : 'POST')
+    const r = await send<{ sequence: Saved; authors?: CueAuthor[] }>(id ? `/api/sequences/${id}` : '/api/sequences', payload, id ? 'PATCH' : 'POST')
 
     // Another sequence was opened meanwhile: this answer is about the one left.
     if (reopened(st.epoch)) {
@@ -124,7 +126,7 @@ export function useSave() {
     const saved = r.json.sequence
     setConflict(false)
     setSavedAt(new Date())
-    markSaved(saved.id, saved.name, saved.version, st)
+    markSaved(saved.id, saved.name, saved.version, st, r.json.authors)
     // markSaved counts the glossary in with the cues. It did not go, and the
     // screen saying "guardado" would let a reload lose the terms.
     if (glossaryLost) {
@@ -148,7 +150,7 @@ export function useSave() {
   async function load(id: string) {
     setBusy(true)
     setError(null)
-    const r = await api<{ sequence: Saved; playback?: Playback | null; proposals?: Proposal[] }>(`/api/sequences/${id}`)
+    const r = await api<{ sequence: Saved; playback?: Playback | null; proposals?: Proposal[]; authors?: CueAuthor[] }>(`/api/sequences/${id}`)
     setBusy(false)
     if (!r.ok) { setError(r.error); return }
 
@@ -166,6 +168,7 @@ export function useSave() {
       settings: readSettings((s.data as { settings?: unknown } | undefined)?.settings),
       srcLang: s.source_lang,
       admin: { id: s.admin_id ?? null, name: s.admin_name ?? null },
+      authors: r.json.authors ?? [],
     })
     // openSequence emptied them; the page seeds them on first open, this on every switch.
     setProposals(r.json.proposals ?? [])
