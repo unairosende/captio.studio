@@ -486,15 +486,6 @@ export default function ReviewClient(props: ReviewProps) {
       )}
 
       <div className={s.body}>
-        {playback && (
-          <aside className={s.picture}>
-            <Player playback={playback} cues={overlayCues} videoRef={videoRef} onActive={setPlayingCue} />
-            <p className={s.pictureNote}>
-              {playback.filename} · debajo, {label(overlayLang)} · pulsa un tiempo para ir allí
-            </p>
-          </aside>
-        )}
-
         {/* The sheet */}
         <div className={s.sheet} style={{ '--cols': cols } as CSSProperties}>
           <div className={s.sheetHead}>
@@ -711,6 +702,16 @@ export default function ReviewClient(props: ReviewProps) {
                 </div>
               </div>
             )}
+          </aside>
+        )}
+
+        {/* The picture, on the right as in the editor: the sheet is what is being worked on. */}
+        {playback && (
+          <aside className={s.picture}>
+            <Player playback={playback} cues={overlayCues} videoRef={videoRef} onActive={setPlayingCue} />
+            <p className={s.pictureNote}>
+              {playback.filename} · debajo, {label(overlayLang)} · pulsa un tiempo para ir allí
+            </p>
           </aside>
         )}
       </div>

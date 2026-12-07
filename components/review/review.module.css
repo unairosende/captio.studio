@@ -78,7 +78,7 @@
 
 .body { flex: 1; min-height: 0; display: flex; }
 
-.picture { flex: 0 0 clamp(300px, 36vw, 640px); min-width: 0; border-right: 1px solid var(--line); background: var(--s1); overflow: auto; }
+.picture { flex: 0 0 clamp(300px, 36vw, 640px); min-width: 0; border-left: 1px solid var(--line); background: var(--s1); overflow: auto; }
 .pictureNote { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-xs); color: var(--ink-3); }
 
 /* Las columnas las pone la vista: número, tiempos y un idioma por columna. */
@@ -217,7 +217,7 @@
    paneles, debajo. */
 @media (max-width: 900px) {
   .body { flex-direction: column; }
-  .picture { flex: none; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
+  .picture { order: -1; flex: none; overflow: visible; border-left: 0; border-bottom: 1px solid var(--line); }
   .picture video { max-height: 38vh; }
   .history { flex: 1 1 0; border-left: 0; border-top: 1px solid var(--line-2); }
 }
