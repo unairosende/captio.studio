@@ -103,14 +103,18 @@ export function useSave() {
     if (!r.ok) {
       flying.current = false
       setBusy(false)
-      if (r.status === 409) setConflict(true); else { setError(r.error); failed.current = st }
+      // A conflict is a failure too: the dialog it opens, dismissed, would
+      // otherwise come back with the next autosave tick rather than the next change.
+      if (r.status === 409) setConflict(true); else setError(r.error)
+      failed.current = st
       return
     }
     failed.current = null
 
+    let glossaryLost = false
     if (st.glossaryDirty) {
       const terms = await send(`/api/projects/${st.projectId}`, { glossary: st.glossary }, 'PATCH')
-      if (!terms.ok) setError(`Guardado, pero el glosario no subió: ${terms.error}`)
+      if (!terms.ok) { setError(`Guardado, pero el glosario no subió: ${terms.error}`); glossaryLost = true }
     }
 
     setBusy(false)
@@ -119,6 +123,12 @@ export function useSave() {
     setConflict(false)
     setSavedAt(new Date())
     markSaved(saved.id, saved.name, saved.version, st)
+    // markSaved counts the glossary in with the cues. It did not go, and the
+    // screen saying "guardado" would let a reload lose the terms.
+    if (glossaryLost) {
+      useSubtitleStore.setState({ glossaryDirty: true, dirty: true })
+      failed.current = st
+    }
     flying.current = false
   }
 
