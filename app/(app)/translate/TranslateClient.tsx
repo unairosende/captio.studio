@@ -19,7 +19,7 @@ import type { GlossaryEntry } from '@/lib/ai/prompt'
 import type { Entitlement } from '@/lib/entitlement'
 import type { SequenceSettings } from '@/lib/subtitles/settings'
 import { useSubtitleStore } from '@/store/useSubtitleStore'
-import type { ProjectComment } from '@/types/comment'
+import type { ProjectComment, Proposal } from '@/types/comment'
 import type { Playback } from '@/types/media'
 import type { Subtitle, TranslationStore } from '@/types/subtitle'
 
@@ -56,6 +56,7 @@ interface Props {
     subtitles: Subtitle[]
     translations: TranslationStore
     comments: ProjectComment[]
+    proposals: Proposal[]
     /** Its upload, signed on the server, when there is one to play. */
     playback: Playback | null
     settings: SequenceSettings
@@ -77,8 +78,8 @@ interface Props {
  */
 export default function TranslateClient({ user, entitlement, project, sequence }: Props) {
   // Actions only, picked out: the whole store here re-rendered the entire editor on every keystroke.
-  const { undo, redo, openSequence, newSequence, setComments, setClient, setOrg } = useSubtitleStore(
-    useShallow(st => ({ undo: st.undo, redo: st.redo, openSequence: st.openSequence, newSequence: st.newSequence, setComments: st.setComments, setClient: st.setClient, setOrg: st.setOrg })),
+  const { undo, redo, openSequence, newSequence, setComments, setProposals, setClient, setOrg } = useSubtitleStore(
+    useShallow(st => ({ undo: st.undo, redo: st.redo, openSequence: st.openSequence, newSequence: st.newSequence, setComments: st.setComments, setProposals: st.setProposals, setClient: st.setClient, setOrg: st.setOrg })),
   )
   const [team, setTeam] = useState(false)
   const [palette, setPalette] = useState(false)
@@ -132,6 +133,7 @@ export default function TranslateClient({ user, entitlement, project, sequence }
         glossary: project.glossary,
       })
       setComments(sequence.comments)
+      setProposals(sequence.proposals)
     } else {
       newSequence({ id: project.id, name: project.name, glossary: project.glossary })
     }

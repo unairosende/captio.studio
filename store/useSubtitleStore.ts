@@ -8,7 +8,7 @@ import type {
   Subtitle, TranslationStore, BackTranslationStore, ViewMode,
 } from '../types/subtitle.ts'
 import type { GlossaryEntry, ReviewNote } from '../lib/ai/prompt.ts'
-import type { AnchorEdit, AnchorOp, ProjectComment } from '../types/comment.ts'
+import type { AnchorEdit, AnchorOp, ProjectComment, Proposal } from '../types/comment.ts'
 import type { Playback } from '../types/media.ts'
 import { deleteAnchors, splitAnchors } from '../types/comment.ts'
 import { DEFAULT_SETTINGS, deleteCue, mergeGlossaries, qcFor, qcTrack, splitCue, type SequenceSettings } from '../lib/subtitles/index.ts'
@@ -52,7 +52,7 @@ const snapshot = (s: { subtitles: Subtitle[]; translations: TranslationStore }):
  * reloads — the comment is on the right line in Postgres and the wrong one in
  * front of the person who just split the cue.
  */
-function reanchor(comments: ProjectComment[], op: AnchorOp): ProjectComment[] {
+function reanchor<T extends { cue_index: number }>(comments: T[], op: AnchorOp): T[] {
   return comments
     .filter(c => op.dropIndex === undefined || c.cue_index !== op.dropIndex)
     .map(c => (c.cue_index >= op.fromIndex ? { ...c, cue_index: c.cue_index + op.delta } : c))
@@ -262,6 +262,8 @@ interface AppState {
    * id to hang from, and there is nobody to read it yet anyway.
    */
   comments: ProjectComment[]
+  /** The clients' corrections on the open sequence, waiting or applied: they follow their cue as comments do. */
+  proposals: Proposal[]
   /**
    * Renumberings made since the last save, in the order they happened.
    *
@@ -310,6 +312,7 @@ interface AppState {
   redo: () => void
 
   setComments: (comments: ProjectComment[]) => void
+  setProposals: (proposals: Proposal[]) => void
 
   loadSubtitles: (subs: Subtitle[]) => void
   clearAll: () => void
@@ -402,6 +405,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
   epoch: 0,
   renumbered: 0,
   comments: [],
+  proposals: [],
   anchorOps: [],
 
   openSequence: s => set(st => ({
@@ -431,6 +435,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     // The notes are fetched separately, and the anchors of the sequence being
     // closed have nothing to do with the one being opened.
     comments: [],
+    proposals: [],
     anchorOps: [],
   })),
 
@@ -477,6 +482,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     past: [],
     future: [],
     comments: [],
+    proposals: [],
     anchorOps: [],
   })),
 
@@ -557,7 +563,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       // Taking back a split has to take back the renumbering with it, or the
       // comments stay one line below where they belong.
       ...(back
-        ? { comments: reanchor(s.comments, back), anchorOps: [...s.anchorOps, back], renumbered: s.renumbered + 1 }
+        ? { comments: reanchor(s.comments, back), proposals: reanchor(s.proposals, back), anchorOps: [...s.anchorOps, back], renumbered: s.renumbered + 1 }
         : {}),
       // Undoing back to the saved state still counts as unsaved: the store
       // does not know which snapshot the database holds, and claiming "saved"
@@ -575,13 +581,14 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       future: s.future.slice(0, -1),
       past: [...s.past, { ...snapshot(s), edit: next.edit }],
       ...(again
-        ? { comments: reanchor(s.comments, again), anchorOps: [...s.anchorOps, again], renumbered: s.renumbered + 1 }
+        ? { comments: reanchor(s.comments, again), proposals: reanchor(s.proposals, again), anchorOps: [...s.anchorOps, again], renumbered: s.renumbered + 1 }
         : {}),
       dirty: true,
     }
   }),
 
   setComments: comments => set({ comments }),
+  setProposals: proposals => set({ proposals }),
 
   /**
    * Move a cue in time, in every language at once.
@@ -611,6 +618,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     set(s => ({
       ...structural(s, subs => splitCue(subs, index, atSec)),
       comments: reanchor(s.comments, edit.op),
+      proposals: reanchor(s.proposals, edit.op),
       anchorOps: [...s.anchorOps, edit.op],
       renumbered: s.renumbered + 1,
     }))
@@ -622,6 +630,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     set(s => ({
       ...structural(s, subs => deleteCue(subs, index)),
       comments: reanchor(s.comments, edit.op),
+      proposals: reanchor(s.proposals, edit.op),
       anchorOps: [...s.anchorOps, edit.op],
       renumbered: s.renumbered + 1,
     }))

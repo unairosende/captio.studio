@@ -47,7 +47,7 @@ interface Editing { index: number; col: Col; caret: number }
  */
 export default function CueTable({ filter, onFilter, onImport, onComment, viewer, onViewer }: Props) {
   const {
-    subtitles, translations, activeTab, viewMode, settings, srcLang, glossary, client, org, comments, reviewNotes, translateJob, sequenceId,
+    subtitles, translations, activeTab, viewMode, settings, srcLang, glossary, client, org, comments, proposals, reviewNotes, translateJob, sequenceId,
     selected, select, switchToTab, closeTab, setViewMode, updateSubtitle, updateSource, pushUndo, splitSubtitle, deleteSubtitle,
   } = useSubtitleStore()
 
@@ -111,15 +111,22 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
     comments.forEach(c => { if (!c.resolved) m.set(c.cue_index, (m.get(c.cue_index) ?? 0) + 1) })
     return m
   }, [comments])
+  const proposedOn = useMemo(() => {
+    const m = new Map<number, number>()
+    proposals.forEach(p => { if (!p.applied_at) m.set(p.cue_index, (m.get(p.cue_index) ?? 0) + 1) })
+    return m
+  }, [proposals])
 
   /* What review left on each cell, by cue and language ('*' is the cue in
-     general): something still open, or only what is settled. Open wins. */
+     general): something still open — a comment, a client's proposal — or
+     only what is settled. Open wins. */
   const reviewed = useMemo(() => {
     const m = new Map<string, Review>()
     const put = (key: string, open: boolean) => { if (open || !m.has(key)) m.set(key, open ? 'open' : 'done') }
     comments.forEach(c => put(`${c.cue_index}:${c.lang ?? '*'}`, !c.resolved))
+    proposals.forEach(p => put(`${p.cue_index}:${p.lang}`, !p.applied_at))
     return m
-  }, [comments])
+  }, [comments, proposals])
   const reviewOf = (col: Col, index: number): Review | undefined => {
     const all = reviewed.get(`${index}:*`), own = reviewed.get(`${index}:${col}`)
     return all === 'open' || own === 'open' ? 'open' : all ?? own
@@ -392,6 +399,11 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
             const cps = active ? cueCps(active) : null
             const longest = Math.max(...text.split('\n').map(l => l.length))
             const open = openOn.get(c.index)
+            const proposed = proposedOn.get(c.index)
+            const says = [
+              open && `${open} ${open === 1 ? 'comentario abierto' : 'comentarios abiertos'}`,
+              proposed && `${proposed} ${proposed === 1 ? 'propuesta del cliente' : 'propuestas del cliente'}`,
+            ].filter(Boolean).join(' · ')
             return (
               <div key={c.index} className="cue" data-cue={c.index} data-qc={tone(quality?.get(c.index)?.status)}
                 data-born={born === c.index || undefined}
@@ -413,7 +425,7 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
                   const y = e.clientY || r.top + 8
                   setCtx({ x, y: Math.min(y, window.innerHeight - 180), index: c.index })
                 }}>
-                <span className="cue-n" title={open ? `${open} comentarios abiertos` : undefined}>{c.index}</span>
+                <span className="cue-n" title={says || undefined}>{c.index}</span>
                 <span className="cue-tc">{c.start}<br />{c.end}</span>
                 {(compare ? allCols : columns).map(col => folded.has(col) ? (
                   <div key={col} className="cue-text" data-folded="" role="button" tabIndex={-1} aria-label={`Desplegar ${label(col)}`} onClick={() => unfold(col)} />

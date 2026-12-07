@@ -24,6 +24,23 @@ export interface ProjectComment {
 }
 
 /**
+ * A client's correction, as the editor marks it: waiting while `applied_at` is
+ * null, then — applied — the record that the client changed that line. Read
+ * only here; it is applied or discarded in the review view.
+ */
+export interface Proposal {
+  id: string
+  /** 'source', or the translation's key. */
+  lang: string
+  cue_index: number
+  text: string
+  /** What the line said when it was proposed. */
+  base_text: string
+  author_name: string
+  applied_at: string | null
+}
+
+/**
  * One structural edit, described so the anchors can follow it.
  *
  * Comments point at a cue *number*, and cue numbers are positional: splitting

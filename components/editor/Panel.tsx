@@ -7,7 +7,6 @@ import { shortLang } from '@/lib/lang'
 import { applyFix, qcFor, qcTrack, srtToSec, wordDiff } from '@/lib/subtitles'
 import { seekTo } from '@/lib/timeline/playhead'
 import { termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
-import type { ProjectComment } from '@/types/comment'
 
 import s from './editor.module.css'
 import type { Filter } from './CueTable'
@@ -40,7 +39,7 @@ interface Props {
  */
 export default function Panel({ userId, open, onOpen, filter, onFilter }: Props) {
   const {
-    subtitles, translations, backTranslations, reviewNotes, activeTab, settings, allowRephrase, glossary, client, org, comments, sequenceId,
+    subtitles, translations, backTranslations, reviewNotes, activeTab, settings, allowRephrase, glossary, client, org, comments, proposals, sequenceId,
     selected, select, playback, translateJob, reviewJob, backTranslateJob, transcribeJob,
     setAllowRephrase, setGlossary, setComments, clearReviewNotes, pushUndo, updateSource, updateSubtitle,
   } = useSubtitleStore()
@@ -71,12 +70,24 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
   const hasBack = !isSource && !!backTranslations[activeTab]
 
   const onCue = cue ? comments.filter(c => c.cue_index === cue.index) : []
-  const openOnCue = onCue.filter(c => !c.resolved).length
-  // Every comment, one line each, in cue order: what is still open, then what is settled.
-  const [openList, doneList] = useMemo(() => {
-    const sorted = [...comments].sort((a, b) => a.cue_index - b.cue_index || a.created_at.localeCompare(b.created_at))
-    return [sorted.filter(c => !c.resolved), sorted.filter(c => c.resolved)]
-  }, [comments])
+  const proposedOnCue = cue ? proposals.filter(p => p.cue_index === cue.index) : []
+  const openOnCue = onCue.filter(c => !c.resolved).length + proposedOnCue.filter(p => !p.applied_at).length
+  const langOf = (lang: string) => (lang === 'source' ? 'original' : shortLang(lang))
+  const flat = (text: string) => text.replace(/\n/g, ' ')
+  // One line per comment and per client's proposal, in cue order — within a
+  // cue as they were written — what is still open, then what is settled.
+  const lines = [
+    ...comments.map(c => ({
+      key: c.id, cue: c.cue_index, open: !c.resolved, what: c.body,
+      who: <><strong>{c.author_name ?? 'Alguien'}</strong>{c.guest_id ? ' · cliente' : ''}{c.lang ? ` · ${shortLang(c.lang)}` : ''}</>,
+    })),
+    ...proposals.map(p => ({
+      key: p.id, cue: p.cue_index, open: !p.applied_at, what: `${flat(p.base_text)} → ${flat(p.text)}`,
+      who: <><strong>{p.author_name}</strong> · {p.applied_at ? 'aplicada' : 'propone'} · {langOf(p.lang)}</>,
+    })),
+  ].sort((a, b) => a.cue - b.cue)
+  const openList = lines.filter(l => l.open)
+  const doneList = lines.filter(l => !l.open)
 
   const [reviseText, setReviseText] = useState('')
 
@@ -121,10 +132,10 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
     const at = subtitles.find(c => c.index === index)
     if (at) seekTo(srtToSec(at.start))
   }
-  const mention = (c: ProjectComment) => (
-    <button key={c.id} className={s.note} aria-current={selected === c.cue_index} onClick={() => visit(c.cue_index)}>
-      <b data-level="comment">#{c.cue_index}</b>
-      <span className={s.clamp}><strong>{c.author_name ?? 'Alguien'}</strong>{c.guest_id ? ' · cliente' : ''}{c.lang ? ` · ${shortLang(c.lang)}` : ''} · {c.body}</span>
+  const mention = (l: (typeof lines)[number]) => (
+    <button key={l.key} className={s.note} aria-current={selected === l.cue} onClick={() => visit(l.cue)}>
+      <b data-level="comment">#{l.cue}</b>
+      <span className={s.clamp}>{l.who} · {l.what}</span>
     </button>
   )
   const tone = (st?: string) => (st === 'error' ? 'danger' : st === 'warn' ? 'warn' : undefined)
@@ -326,7 +337,15 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
           <>
             {cue ? (
               <div className={s.section}>
-                <span className="caps"><span>Cue {cue.index}</span><span>{openOnCue ? `${openOnCue} abiertos` : onCue.length ? 'todos resueltos' : 'sin comentarios'}</span></span>
+                <span className="caps"><span>Cue {cue.index}</span><span>{openOnCue ? `${openOnCue} ${openOnCue === 1 ? 'abierto' : 'abiertos'}` : onCue.length + proposedOnCue.length ? 'todo resuelto' : 'sin comentarios'}</span></span>
+                {/* The client's corrections, read only: they are applied or discarded in the review view. */}
+                {proposedOnCue.map(p => (
+                  <div key={p.id} className={s.diff}>
+                    <div className={s.hint}><strong>{p.author_name}</strong> · {p.applied_at ? 'aplicada' : 'propone'} · {langOf(p.lang)}</div>
+                    <span className={s.del}>{p.base_text}</span> → <span className={s.ins}>{p.text}</span>
+                  </div>
+                ))}
+                {proposedOnCue.some(p => !p.applied_at) && <div className={s.hint}>Se aplica o se descarta en «Feedback del cliente», arriba.</div>}
                 <CommentThread
                   key={cue.index}
                   sequenceId={sequenceId}
@@ -343,7 +362,7 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
             <div className={s.section}>
               <span className="caps"><span>Abiertos</span><span>{openList.length}</span></span>
               {openList.length === 0
-                ? <div className={s.hint}>Ningún comentario abierto.</div>
+                ? <div className={s.hint}>Nada abierto.</div>
                 : <div className={s.notes}>{openList.map(mention)}</div>}
             </div>
             {doneList.length > 0 && (
