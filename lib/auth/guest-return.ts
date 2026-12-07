@@ -12,6 +12,10 @@ import { GUEST_RETURN_EXPIRY_SECONDS } from './expiry.ts'
  * Stateless: the guest, the link and an expiry, signed with the auth secret.
  * It works more than once in its half hour, and only ever opens the mailbox
  * owner's own identity on the one link.
+ *
+ * The same token, with a working day to live, is how a review inside Keweke's
+ * portal says who it is on every request (REVIEW_GUEST_HEADER): in the portal's
+ * frame the guest cookie is not kept.
  */
 function mac(linkId: string, guestId: string, exp: number): string {
   const secret = process.env.BETTER_AUTH_SECRET
@@ -19,8 +23,13 @@ function mac(linkId: string, guestId: string, exp: number): string {
   return createHmac('sha256', secret).update(`guest-return:${linkId}:${guestId}:${exp}`).digest('base64url')
 }
 
-export function signGuestReturn(linkId: string, guestId: string, now = Date.now()): string {
-  const exp = Math.floor(now / 1000) + GUEST_RETURN_EXPIRY_SECONDS
+export function signGuestReturn(
+  linkId: string,
+  guestId: string,
+  now = Date.now(),
+  lifetime = GUEST_RETURN_EXPIRY_SECONDS,
+): string {
+  const exp = Math.floor(now / 1000) + lifetime
   return `${guestId}.${exp}.${mac(linkId, guestId, exp)}`
 }
 

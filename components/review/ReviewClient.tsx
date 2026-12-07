@@ -10,7 +10,7 @@ import { api, send } from '@/lib/api'
 import type { VersionSummary } from '@/lib/db/sequences'
 import type { SuggestionRow } from '@/lib/db/suggestions'
 import { knownSource, shortLang } from '@/lib/lang'
-import { REVIEW_TOKEN_HEADER } from '@/lib/review/protocol'
+import { REVIEW_GUEST_HEADER, REVIEW_TOKEN_HEADER } from '@/lib/review/protocol'
 import { readCues, srtToSec, wordDiff } from '@/lib/subtitles'
 import type { TextEdit } from '@/lib/subtitles/data'
 import type { ProjectComment } from '@/types/comment'
@@ -41,6 +41,8 @@ import s from './review.module.css'
 export interface ReviewProps {
   /** Present when this view was opened through a review link. */
   token?: string
+  /** Who the guest is, for a view with no cookie to say it: one inside Keweke's portal. */
+  guestToken?: string
   /** Whose notes carry a delete button, and how to greet them. */
   self: { userId?: string; guestId?: string; name: string }
   canEdit: boolean
@@ -101,7 +103,7 @@ const when = (iso: string) =>
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 export default function ReviewClient(props: ReviewProps) {
-  const { token, self, canEdit, canRestore, back, project, sequence, playback, focusCue } = props
+  const { token, guestToken, self, canEdit, canRestore, back, project, sequence, playback, focusCue } = props
   const router = useRouter()
 
   // A client's corrections are proposals (lib/db/suggestions.ts): they see them
@@ -149,7 +151,12 @@ export default function ReviewClient(props: ReviewProps) {
   const [edited, setEdited] = useState(() =>
     new Set<string>(proposing ? props.suggestions.map(p => cellKey(p.cue_index, p.lang)) : []))
 
-  const authHeaders = useMemo(() => { const h: Record<string, string> = {}; if (token) h[REVIEW_TOKEN_HEADER] = token; return h }, [token])
+  const authHeaders = useMemo(() => {
+    const h: Record<string, string> = {}
+    if (token) h[REVIEW_TOKEN_HEADER] = token
+    if (guestToken) h[REVIEW_GUEST_HEADER] = guestToken
+    return h
+  }, [token, guestToken])
 
   // ── Text by cue, per language ──────────────────────────────────────────────
   const byLang = useMemo(() => {

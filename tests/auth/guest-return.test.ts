@@ -22,4 +22,10 @@ describe('the way back for a guest on another device', () => {
     assert.equal(readGuestReturn(link, `${guest}.${Number(exp) + 3600}.${mac}`), null)
     for (const junk of ['', 'x', 'a.b.c', `${guest}..`]) assert.equal(readGuestReturn(link, junk), null)
   })
+
+  it('lives as long as it is asked to: a working day in the portal’s frame', () => {
+    const token = signGuestReturn(link, guest, Date.now(), 12 * 3600)
+    assert.equal(readGuestReturn(link, token, Date.now() + 11 * 3600_000), guest)
+    assert.equal(readGuestReturn(link, token, Date.now() + 13 * 3600_000), null)
+  })
 })

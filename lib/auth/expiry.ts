@@ -48,3 +48,10 @@ export const REVIEW_LINK_REUSE_MIN_SECONDS = REVIEW_LINK_REUSE_MIN_DAYS * DAY
  */
 export const GUEST_RETURN_EXPIRY_MINUTES = 30
 export const GUEST_RETURN_EXPIRY_SECONDS = GUEST_RETURN_EXPIRY_MINUTES * 60
+
+/**
+ * A client reviewing inside Keweke's portal, where the review carries who they
+ * are in a header instead of a cookie: a working day with the frame open.
+ */
+export const PORTAL_FRAME_EXPIRY_HOURS = 12
+export const PORTAL_FRAME_EXPIRY_SECONDS = PORTAL_FRAME_EXPIRY_HOURS * HOUR

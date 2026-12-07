@@ -8,7 +8,8 @@ import {
   type ReviewLinkRow,
 } from '../db/review-links.ts'
 import { sequenceExists } from '../db/sequences.ts'
-import { REVIEW_TOKEN_HEADER } from '../review/protocol.ts'
+import { REVIEW_GUEST_HEADER, REVIEW_TOKEN_HEADER } from '../review/protocol.ts'
+import { readGuestReturn } from './guest-return.ts'
 import { NotFoundError, UnauthorizedError, requireOrgContext } from './session.ts'
 
 /**
@@ -86,7 +87,10 @@ export async function requireActor(req: NextRequest, sequenceId: string): Promis
     throw new NotFoundError('Sequence not found')
   }
 
-  const guest = await resolveGuest(link, req.cookies.get(guestCookie(link.id))?.value)
+  // A review inside the portal's frame has no cookie and says who it is in a
+  // signed header; when both are there, the header is the one the page chose.
+  const signed = readGuestReturn(link.id, req.headers.get(REVIEW_GUEST_HEADER) ?? '')
+  const guest = await resolveGuest(link, signed ?? req.cookies.get(guestCookie(link.id))?.value)
   if (!guest) throw new UnauthorizedError('Say who you are first')
 
   return {
