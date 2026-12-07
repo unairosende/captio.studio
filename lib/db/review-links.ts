@@ -150,15 +150,17 @@ export async function sequenceInLink(
 }
 
 /**
- * The link Keweke's portal hands its client for one sequence: the last one
- * made for it, while it has REVIEW_LINK_REUSE_MIN_DAYS left, or a new one.
- * Reusing keeps one guest list and one address per sequence instead of a new
- * link for every «Enviar al portal».
+ * The review link of one sequence: the last one made for it, while it has
+ * REVIEW_LINK_REUSE_MIN_DAYS left, or a new one. Reusing keeps one guest list
+ * and one address per sequence instead of a new link for every «Enviar al
+ * portal» or every time the editor asks for one. `purpose` heads the label the
+ * project page lists it by.
  */
 export async function linkForSequence(
   orgId: string,
   sequenceId: string,
   createdBy: string | null,
+  purpose = 'Portal',
 ): Promise<ReviewLinkRow> {
   if (!isUuid(sequenceId)) throw new UnknownProjectError()
   const sequence = await queryOne<{ project_id: string; name: string }>(
@@ -178,15 +180,11 @@ export async function linkForSequence(
     projectId: sequence.project_id,
     sequenceId,
     // The project page lists it among the others: say what it is for.
-    label: `Portal · ${sequence.name}`.slice(0, 80),
+    label: `${purpose} · ${sequence.name}`.slice(0, 80),
     createdBy,
   })
 }
 
-/**
- * Who is holding the link. The same address through the same link is the same
- * guest, with whatever name they gave this time.
- */
 /**
  * A guest by their address on one link: the row made now, or the one the
  * address already has, and `created` to say which. An address already signing
