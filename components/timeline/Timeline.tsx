@@ -169,6 +169,11 @@ interface Palette {
  * assigned to a probe element's colour and read back computed, which is the
  * one place the browser resolves it for the theme in force.
  */
+/** The transport's clock, set on the element itself (see clockRef). */
+function writeClock(el: HTMLElement | null, t: number) {
+  if (el) el.textContent = clockLabel(t)
+}
+
 function readPalette(el: HTMLElement): Palette {
   const probe = document.createElement('span')
   probe.style.display = 'none'
@@ -340,7 +345,10 @@ function Track({ playback, screen, keeping, onLoad }: {
   const [duration, setDuration] = useState(playback?.durationSeconds ?? 0)
   const [zoom, setZoom] = useState(1)
   const [playing, setPlaying] = useState(false)
-  const [clock, setClock] = useState('00:00:00,000')
+  /** Written straight into the element: as state it re-rendered the whole timeline sixty times a second. */
+  const clockRef = useRef<HTMLSpanElement>(null)
+  /** Read once per theme, not once per frame: each read is a style recalculation. */
+  const paletteRef = useRef<Palette | null>(null)
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
   const [transport, setTransport] = useState<Transport | null>(null)
@@ -355,6 +363,7 @@ function Track({ playback, screen, keeping, onLoad }: {
   // a feature-length track inside that loop is how the playhead starts to
   // stutter on exactly the files where it matters.
   const quality = useMemo(() => qcTrack(cues), [cues])
+  const spans = useMemo(() => cues.map(c => [srtToSec(c.start), srtToSec(c.end)] as const), [cues])
 
   // Held as an index and looked up here, so a line being retyped changes under
   // the picture as it is typed rather than at the next cue boundary.
@@ -444,7 +453,7 @@ function Track({ playback, screen, keeping, onLoad }: {
     if (!ctx) return
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-    const p = readPalette(scroller)
+    const p = (paletteRef.current ??= readPalette(scroller))
     const view = currentView()
     const toPx = (t: number) => ((t - view.start) / view.span) * W
     const head = playheadRef.current
@@ -490,9 +499,8 @@ function Track({ playback, screen, keeping, onLoad }: {
     }
 
     // ── Cue blocks ──
-    cues.forEach(cue => {
-      const from = srtToSec(cue.start)
-      const to = srtToSec(cue.end)
+    cues.forEach((cue, i) => {
+      const [from, to] = spans[i]
       // Skipped when off screen: at a deep zoom almost every cue is, and
       // drawing them all is work the viewport throws away.
       if (to < view.start || from > view.start + view.span) return
@@ -563,25 +571,25 @@ function Track({ playback, screen, keeping, onLoad }: {
       ctx.closePath()
       ctx.fill()
     }
-  }, [cues, currentView, duration, height, quality, selected])
+  }, [cues, spans, currentView, duration, height, quality, selected])
 
   // Redraw when the cues, the tab, the zoom, the available width or the theme
-  // change. The palette is read on every draw, so a theme switch only needs a
-  // reason to draw: the attribute the toggle stamps on <html>, and the system
-  // preference for when nothing is stamped. Without these the wave kept the
-  // old theme's colours until the next scroll.
+  // change. A theme switch drops the cached palette and draws: the attribute
+  // the toggle stamps on <html>, and the system preference for when nothing is
+  // stamped. Without these the wave kept the old theme's colours until the next scroll.
   useEffect(() => {
     draw()
     const size = new ResizeObserver(() => draw())
     if (scrollRef.current) size.observe(scrollRef.current)
-    const theme = new MutationObserver(() => draw())
+    const repaint = () => { paletteRef.current = null; draw() }
+    const theme = new MutationObserver(repaint)
     theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
     const system = window.matchMedia('(prefers-color-scheme: dark)')
-    system.addEventListener('change', draw)
+    system.addEventListener('change', repaint)
     return () => {
       size.disconnect()
       theme.disconnect()
-      system.removeEventListener('change', draw)
+      system.removeEventListener('change', repaint)
     }
   }, [draw, zoom])
 
@@ -641,7 +649,7 @@ function Track({ playback, screen, keeping, onLoad }: {
       const tick = () => {
         const t = video.currentTime
         playheadRef.current = t
-        setClock(clockLabel(t))
+        writeClock(clockRef.current, t)
         follow(t)
         live.current.showCue(t, 'follow')
         live.current.draw()
@@ -677,7 +685,7 @@ function Track({ playback, screen, keeping, onLoad }: {
         if (last !== null) {
           const t = playheadRef.current + direction * ((now - last) / 1000) * speed
           playheadRef.current = Math.max(0, Math.min(duration, t))
-          setClock(clockLabel(playheadRef.current))
+          writeClock(clockRef.current, playheadRef.current)
           follow(playheadRef.current)
           live.current.showCue(playheadRef.current, 'follow')
           live.current.draw()
@@ -705,7 +713,7 @@ function Track({ playback, screen, keeping, onLoad }: {
     (seconds: number) => {
       const t = Math.max(0, Math.min(duration, seconds))
       playheadRef.current = t
-      setClock(clockLabel(t))
+      writeClock(clockRef.current, t)
       if (playing) stop()
       const video = videoRef.current
       if (video) video.currentTime = t
@@ -1086,7 +1094,7 @@ function Track({ playback, screen, keeping, onLoad }: {
         </button>
 
         <span className="transport-clock">
-          {clock}
+          <span ref={clockRef}>00:00:00,000</span>
           {ready && <span className="muted"> / {clockLabel(duration)}</span>}
         </span>
 

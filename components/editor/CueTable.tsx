@@ -85,12 +85,14 @@ export default function CueTable({ userId, filter, onFilter, onImport, viewer, o
     for (const l of Object.keys(translations)) m.set(l, qcTrack(translations[l] ?? [], qc, terms))
     return m
   }, [subtitles, translations, qc, glossary, client, org])
+  // Looked up once per cell: a search through the track instead made a long one quadratic on every keystroke.
   const byLang = useMemo(
     () => new Map(Object.keys(translations).map(l => [l, new Map((translations[l] ?? []).map(c => [c.index, c]))])),
     [translations],
   )
+  const bySource = useMemo(() => new Map(subtitles.map(c => [c.index, c])), [subtitles])
   const cueOf = (col: Col, index: number): Subtitle | undefined =>
-    col === 'source' ? subtitles.find(c => c.index === index) : byLang.get(col)?.get(index)
+    col === 'source' ? bySource.get(index) : byLang.get(col)?.get(index)
 
   const quality = qcByLang.get(activeTab)
   const warns = quality ? [...quality.values()].filter(q => q.status === 'warn').length : 0

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 
 import CueTable, { type Filter } from '@/components/editor/CueTable'
 import Header from '@/components/editor/Header'
@@ -74,7 +75,10 @@ interface Props {
  * applies.
  */
 export default function TranslateClient({ user, entitlement, project, sequence }: Props) {
-  const { undo, redo, openSequence, newSequence, setComments, setClient, setOrg } = useSubtitleStore()
+  // Actions only, picked out: the whole store here re-rendered the entire editor on every keystroke.
+  const { undo, redo, openSequence, newSequence, setComments, setClient, setOrg } = useSubtitleStore(
+    useShallow(st => ({ undo: st.undo, redo: st.redo, openSequence: st.openSequence, newSequence: st.newSequence, setComments: st.setComments, setClient: st.setClient, setOrg: st.setOrg })),
+  )
   const [team, setTeam] = useState(false)
   const [palette, setPalette] = useState(false)
   const [shortcuts, setShortcuts] = useState(false)

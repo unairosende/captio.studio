@@ -137,7 +137,6 @@ export default function ReviewClient(props: ReviewProps) {
   const [filter, setFilter] = useState<'all' | 'open' | 'edited'>('all')
   const [openCue, setOpenCue] = useState<{ index: number; lang: string | null } | null>(null)
   const [editing, setEditing] = useState<{ index: number; lang: string } | null>(null)
-  const [draft, setDraft] = useState('')
 
   // What has not reached the server yet, keyed by cell so a cell edited twice
   // sends once.
@@ -536,22 +535,23 @@ export default function ReviewClient(props: ReviewProps) {
                       title={proposal ? `Propuesta de ${proposal.author_name}: ${proposal.text}` : undefined}
                       onClick={() => {
                         if (!editable) return
-                        setDraft(text)
                         setEditing({ index: cue.index, lang })
                       }}
                     >
                       {isEditing ? (
+                        // Uncontrolled, read when it is committed: as state, every key
+                        // re-rendered every row of the sheet.
                         <textarea
                           className={`field ${s.edit}`}
                           autoFocus
-                          value={draft}
-                          rows={Math.max(2, draft.split('\n').length + 1)}
+                          defaultValue={text}
+                          rows={rowsFor(text ?? '')}
                           aria-label={`${label(lang)}, cue ${cue.index}`}
-                          onChange={e => setDraft(e.target.value)}
-                          onBlur={() => commit(lang, cue.index, draft)}
+                          onInput={e => { e.currentTarget.rows = rowsFor(e.currentTarget.value) }}
+                          onBlur={e => commit(lang, cue.index, e.currentTarget.value)}
                           onKeyDown={e => {
                             if (e.key === 'Escape') { e.preventDefault(); setEditing(null) }
-                            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); commit(lang, cue.index, draft) }
+                            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); commit(lang, cue.index, e.currentTarget.value) }
                           }}
                         />
                       ) : (
@@ -695,3 +695,6 @@ export default function ReviewClient(props: ReviewProps) {
     </div>
   )
 }
+
+/** As many rows as the text has lines, and one to type into. */
+const rowsFor = (text: string) => Math.max(2, text.split('\n').length + 1)
