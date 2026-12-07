@@ -80,15 +80,15 @@ describe('privacy promises against a live database', { skip: !HAS_DB && 'DATABAS
     await query(`update review_links set expires_at = now() - interval '1 day' where id = $1`, [expired.id])
     await query(`update review_links set revoked_at = now() where id = $1`, [revoked.id])
 
-    const stays = await registerGuest(org, live.id, { name: 'Ana', email: 'ana@cliente.test' })
-    const goes = await registerGuest(org, expired.id, { name: 'Luis', email: 'luis@cliente.test' })
+    const { guest: stays } = await registerGuest(org, live.id, { name: 'Ana', email: 'ana@cliente.test' })
+    const { guest: goes } = await registerGuest(org, expired.id, { name: 'Luis', email: 'luis@cliente.test' })
     await registerGuest(org, revoked.id, { name: 'Eva', email: 'eva@cliente.test' })
     await createComment(org, { sequenceId: sequence.id, cueIndex: 1, body: 'Cambia el nombre', guestId: goes.id })
 
     const theirProject = await createProject(other, { name: 'Ajeno' })
     const theirs = await createLink(other, { projectId: theirProject.id })
     await query(`update review_links set expires_at = now() - interval '1 day' where id = $1`, [theirs.id])
-    const untouched = await registerGuest(other, theirs.id, { name: 'Otro', email: 'otro@cliente.test' })
+    const { guest: untouched } = await registerGuest(other, theirs.id, { name: 'Otro', email: 'otro@cliente.test' })
 
     assert.equal(await forgetExpiredGuests(org), 2)
 

@@ -2,7 +2,11 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 import { guestCookie } from '@/lib/auth/actor'
 import { REVIEW_LINK_EXPIRY_SECONDS } from '@/lib/auth/expiry'
-import { getLinkByToken, registerGuest } from '@/lib/db/review-links'
+import { readGuestReturn, signGuestReturn } from '@/lib/auth/guest-return'
+import { getProject } from '@/lib/db/projects'
+import { getGuest, getLinkByToken, registerGuest, touchGuest } from '@/lib/db/review-links'
+import { guestReturnEmail, sendMail } from '@/lib/email/send'
+import { SITE_URL } from '@/lib/site'
 
 /**
  * A client says who they are.
@@ -13,6 +17,10 @@ import { getLinkByToken, registerGuest } from '@/lib/db/review-links'
  *
  * Reachable without a session by design (see proxy.ts): the person on the
  * other end has never had one.
+ *
+ * An address already signing on the link is not handed over: whoever typed it
+ * gets a link mailed to it instead (GET below), so nobody holding the link can
+ * write, or rewrite proposals, as another client.
  */
 
 interface Params {
@@ -41,10 +49,42 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: 'That does not look like an email address' }, { status: 400 })
   }
 
-  const guest = await registerGuest(link.org_id, link.id, { name, email })
+  const { guest, created } = await registerGuest(link.org_id, link.id, { name, email })
 
-  const res = NextResponse.json({ guest: { id: guest.id, name: guest.name, email: guest.email } })
-  res.cookies.set(guestCookie(link.id), guest.id, {
+  if (!created) {
+    const token = (await params).token
+    const url = `${SITE_URL}/api/review/${encodeURIComponent(token)}/guest?as=${signGuestReturn(link.id, guest.id)}`
+    const project = await getProject(link.org_id, link.project_id)
+    // Awaited and checked: the person is waiting for this mail, and a send
+    // that failed has to say so rather than leave them watching an inbox.
+    const sent = await sendMail({ to: email, ...guestReturnEmail({ name: guest.name, projectName: project?.name ?? '', url }) })
+    if (!sent) {
+      return NextResponse.json({ error: 'No hemos podido enviarte el correo. Vuelve a intentarlo en un momento.' }, { status: 502 })
+    }
+    return NextResponse.json({ sent: true }, { status: 202 })
+  }
+
+  return withGuest(NextResponse.json({ guest: { id: guest.id, name: guest.name, email: guest.email } }), link.id, guest.id)
+}
+
+/** The link from that mail: the mailbox's owner, back on the review as themselves. */
+export async function GET(req: NextRequest, { params }: Params) {
+  const { token } = await params
+  const review = new URL(`/r/${encodeURIComponent(token)}`, req.url)
+  const link = await getLinkByToken(token)
+  if (!link) return NextResponse.redirect(review, 303)
+
+  const id = readGuestReturn(link.id, req.nextUrl.searchParams.get('as') ?? '')
+  const guest = id ? await getGuest(link.org_id, link.id, id) : null
+  // A stale or altered link lands on the form, which is the way to ask again.
+  if (!guest) return NextResponse.redirect(review, 303)
+
+  await touchGuest(link.org_id, guest.id)
+  return withGuest(NextResponse.redirect(review, 303), link.id, guest.id)
+}
+
+function withGuest(res: NextResponse, linkId: string, guestId: string): NextResponse {
+  res.cookies.set(guestCookie(linkId), guestId, {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 import { send } from '@/lib/api'
+import { GUEST_RETURN_EXPIRY_MINUTES } from '@/lib/auth/expiry'
 
 import s from './review.module.css'
 
@@ -12,8 +13,9 @@ import s from './review.module.css'
  *
  * The link is the credential; this is the name that goes on what the client
  * writes. Asked once — a cookie remembers — and asked plainly: no account, no
- * password, nothing to verify. The productora gave them the link; that is the
- * trust, and this is only the signature.
+ * password. The productora gave them the link; that is the trust, and this is
+ * only the signature. The one check is for an address already signing here:
+ * its owner gets a link by mail, so nobody else signs with their name.
  */
 
 interface Props {
@@ -29,6 +31,8 @@ export default function GuestGate({ token, projectName, organizationName }: Prop
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Where the way back was mailed, when the address already signs on this link. */
+  const [mailed, setMailed] = useState<string | null>(null)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -43,9 +47,33 @@ export default function GuestGate({ token, projectName, organizationName }: Prop
       setError(r.error)
       return
     }
+    if (r.status === 202) {
+      setMailed(email.trim())
+      return
+    }
 
     // The cookie is set; the server component reads it and shows the project.
     router.refresh()
+  }
+
+  if (mailed) {
+    return (
+      <div className={`${s.page} ${s.center}`}>
+        <div className={`card ${s.gate}`} role="status">
+          <span className="brand">captio</span>
+          <div>
+            <h1>Mira tu correo</h1>
+            <p>
+              Esa dirección ya firma en esta revisión. Te hemos enviado a {mailed} un enlace para
+              seguir como tú; caduca en {GUEST_RETURN_EXPIRY_MINUTES} minutos.
+            </p>
+          </div>
+          <button className="btn" type="button" onClick={() => setMailed(null)}>
+            Usar otra dirección
+          </button>
+        </div>
+      </div>
+    )
   }
 
   return (

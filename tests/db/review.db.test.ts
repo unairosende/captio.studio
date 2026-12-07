@@ -158,11 +158,15 @@ describe('review links against a live database', { skip: !HAS_DB && 'DATABASE_UR
     const link = await createLink(orgA, { projectId: a.project.id })
     const otherLink = await createLink(orgA, { projectId: a.project.id })
 
-    const first = await registerGuest(orgA, link.id, { name: 'Ana', email: 'Ana@Example.com' })
-    const again = await registerGuest(orgA, link.id, { name: 'Ana García', email: 'ana@example.com' })
-    assert.equal(again.id, first.id, 'the same address through the same link is the same guest')
-    assert.equal(again.name, 'Ana García', 'with whatever name they gave this time')
-    assert.equal(again.email, 'ana@example.com')
+    const made = await registerGuest(orgA, link.id, { name: 'Ana', email: 'Ana@Example.com' })
+    const first = made.guest
+    assert.equal(made.created, true)
+    const again = await registerGuest(orgA, link.id, { name: 'Impostor', email: 'ana@example.com' })
+    assert.equal(again.created, false, 'the address is already taken on this link')
+    assert.equal(again.guest.id, first.id, 'the same address through the same link is the same guest')
+    // Anyone holding the link can type the address; that renames nobody.
+    assert.equal(again.guest.name, 'Ana')
+    assert.equal(again.guest.email, 'ana@example.com')
 
     assert.ok(await getGuest(orgA, link.id, first.id))
     assert.equal(await getGuest(orgA, otherLink.id, first.id), null, 'a guest belongs to one link')
@@ -176,8 +180,8 @@ describe('review links against a live database', { skip: !HAS_DB && 'DATABASE_UR
   it('signs what a guest writes as theirs', async () => {
     const a = await projectWithSequence(orgA)
     const link = await createLink(orgA, { projectId: a.project.id })
-    const ana = await registerGuest(orgA, link.id, { name: 'Ana', email: 'ana@example.com' })
-    const bo = await registerGuest(orgA, link.id, { name: 'Bo', email: 'bo@example.com' })
+    const { guest: ana } = await registerGuest(orgA, link.id, { name: 'Ana', email: 'ana@example.com' })
+    const { guest: bo } = await registerGuest(orgA, link.id, { name: 'Bo', email: 'bo@example.com' })
 
     const note = await createComment(orgA, {
       sequenceId: a.sequence.id,
@@ -218,7 +222,7 @@ describe('review links against a live database', { skip: !HAS_DB && 'DATABASE_UR
   it('records a guest’s edits as a version in their name', async () => {
     const a = await projectWithSequence(orgA)
     const link = await createLink(orgA, { projectId: a.project.id })
-    const ana = await registerGuest(orgA, link.id, { name: 'Ana', email: 'ana@example.com' })
+    const { guest: ana } = await registerGuest(orgA, link.id, { name: 'Ana', email: 'ana@example.com' })
 
     const saved = await saveTextEdits(orgA, a.sequence.id, [{ lang: 'Spanish', index: 1, text: 'UNO' }], {
       guestId: ana.id,
@@ -239,7 +243,7 @@ describe('review links against a live database', { skip: !HAS_DB && 'DATABASE_UR
     )
     const a = await projectWithSequence(org)
     const link = await createLink(org, { projectId: a.project.id })
-    const guest = await registerGuest(org, link.id, { name: 'Ana', email: 'ana@example.com' })
+    const { guest: guest } = await registerGuest(org, link.id, { name: 'Ana', email: 'ana@example.com' })
     await createComment(org, { sequenceId: a.sequence.id, cueIndex: 1, body: 'x', guestId: guest.id })
 
     await query('delete from "organization" where id = $1', [org])

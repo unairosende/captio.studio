@@ -1,6 +1,6 @@
 import { Resend } from 'resend'
 
-import { RESET_EXPIRY_HOURS } from '../auth/expiry.ts'
+import { GUEST_RETURN_EXPIRY_MINUTES, RESET_EXPIRY_HOURS } from '../auth/expiry.ts'
 
 /**
  * Transactional email.
@@ -167,6 +167,33 @@ export function commentEmail(input: {
       `Nuevo comentario en «${seq}»`,
       `<strong>${who}</strong> ha comentado el subtítulo ${esc(where)} de <strong>${seq}</strong> (${project}):<br><br><em>${said}</em>`,
       { url: esc(input.url), label: 'Ver el comentario' },
+    ),
+  }
+}
+
+/**
+ * The way back into a review for an address that already signs on the link.
+ *
+ * Sent to the address rather than opened on the spot, so only its owner goes
+ * on as them. Names are user input and escaped.
+ */
+export function guestReturnEmail(input: { name: string; projectName: string; url: string }): Omit<Mail, 'to'> {
+  const project = esc(input.projectName)
+  return {
+    subject: `Seguir revisando «${input.projectName}»`,
+    text: [
+      `Hola, ${input.name}:`,
+      '',
+      `Alguien ha abierto la revisión de «${input.projectName}» con tu correo. Si has sido tú, sigue desde aquí (caduca en ${GUEST_RETURN_EXPIRY_MINUTES} minutos):`,
+      '',
+      input.url,
+      '',
+      'Si no has sido tú, ignora este correo: sin él nadie puede firmar con tu nombre.',
+    ].join('\n'),
+    html: layout(
+      `Seguir revisando «${project}»`,
+      `Hola, ${esc(input.name)}: alguien ha abierto la revisión de <strong>${project}</strong> con tu correo. Si has sido tú, sigue desde aquí; el enlace caduca en ${GUEST_RETURN_EXPIRY_MINUTES} minutos.<br><br>Si no has sido tú, ignora este correo: sin él nadie puede firmar con tu nombre.`,
+      { url: esc(input.url), label: 'Seguir revisando' },
     ),
   }
 }

@@ -69,7 +69,7 @@ describe('comment recipients against a live database', { skip: !HAS_DB && 'DATAB
   it('tells the team in the conversation, minus the author', async () => {
     const s = await sequence(users.creator.id)
     const link = await createLink(org, { projectId: s.project_id })
-    const ana = await registerGuest(org, link.id, { name: 'Ana', email: 'ana@example.test' })
+    const { guest: ana } = await registerGuest(org, link.id, { name: 'Ana', email: 'ana@example.test' })
 
     await createComment(org, { sequenceId: s.id, cueIndex: 1, body: 'from a colleague', authorId: users.colleague.id })
     const note = await createComment(org, { sequenceId: s.id, cueIndex: 2, body: 'from the client', guestId: ana.id })
@@ -91,7 +91,7 @@ describe('comment recipients against a live database', { skip: !HAS_DB && 'DATAB
   it('does not write to a client whose link has stopped opening', async () => {
     const s = await sequence(users.creator.id)
     const link = await createLink(org, { projectId: s.project_id })
-    const ana = await registerGuest(org, link.id, { name: 'Ana', email: 'ana@example.test' })
+    const { guest: ana } = await registerGuest(org, link.id, { name: 'Ana', email: 'ana@example.test' })
     await createComment(org, { sequenceId: s.id, cueIndex: 1, body: 'x', guestId: ana.id })
     await revokeLink(org, s.project_id, link.id)
 
@@ -102,7 +102,7 @@ describe('comment recipients against a live database', { skip: !HAS_DB && 'DATAB
   it('finds somebody when a client opens a conversation nobody on the team has touched', async () => {
     const s = await sequence(null)
     const link = await createLink(org, { projectId: s.project_id, createdBy: users.colleague.id })
-    const ana = await registerGuest(org, link.id, { name: 'Ana', email: 'ana@example.test' })
+    const { guest: ana } = await registerGuest(org, link.id, { name: 'Ana', email: 'ana@example.test' })
     const note = await createComment(org, { sequenceId: s.id, cueIndex: 1, body: 'hello?', guestId: ana.id })
 
     assert.deepEqual(
@@ -122,7 +122,7 @@ describe('comment recipients against a live database', { skip: !HAS_DB && 'DATAB
   it('stays quiet while the same author keeps commenting', async () => {
     const s = await sequence(users.creator.id)
     const link = await createLink(org, { projectId: s.project_id })
-    const ana = await registerGuest(org, link.id, { name: 'Ana', email: 'ana@example.test' })
+    const { guest: ana } = await registerGuest(org, link.id, { name: 'Ana', email: 'ana@example.test' })
 
     const first = await createComment(org, { sequenceId: s.id, cueIndex: 1, body: 'one', guestId: ana.id })
     assert.equal(await recentlyCommented(org, s.id, first), false, 'the first note goes out')

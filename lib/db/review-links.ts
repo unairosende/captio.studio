@@ -187,20 +187,28 @@ export async function linkForSequence(
  * Who is holding the link. The same address through the same link is the same
  * guest, with whatever name they gave this time.
  */
+/**
+ * A guest by their address on one link: the row made now, or the one the
+ * address already has, and `created` to say which. An address already signing
+ * here is no proof of owning it — anyone holding the link can type it — so the
+ * route mails its owner rather than handing the row over, and its name is left
+ * as it was for the same reason.
+ */
 export async function registerGuest(
   orgId: string,
   linkId: string,
   input: { name: string; email: string },
-): Promise<ReviewGuestRow> {
-  const rows = await query<ReviewGuestRow>(
+): Promise<{ guest: ReviewGuestRow; created: boolean }> {
+  const [{ created, ...guest }] = await query<ReviewGuestRow & { created: boolean }>(
+    // The update changes nothing; it is there so the existing row comes back.
+    // xmax is 0 only on a row this statement inserted.
     `insert into review_guests (org_id, link_id, name, email)
      values ($1, $2, $3, $4)
-     on conflict (link_id, email) do update
-        set name = excluded.name, last_seen_at = now()
-     returning *`,
+     on conflict (link_id, email) do update set email = excluded.email
+     returning *, (xmax = 0) as created`,
     [requireOrg(orgId), linkId, input.name.trim(), input.email.trim().toLowerCase()],
   )
-  return rows[0]
+  return { guest, created }
 }
 
 export async function getGuest(

@@ -41,3 +41,10 @@ export const REVIEW_LINK_EXPIRY_SECONDS = REVIEW_LINK_EXPIRY_DAYS * DAY
  */
 export const REVIEW_LINK_REUSE_MIN_DAYS = 7
 export const REVIEW_LINK_REUSE_MIN_SECONDS = REVIEW_LINK_REUSE_MIN_DAYS * DAY
+
+/**
+ * A client coming back to a review on another device, through a link mailed to
+ * the address they signed with. Long enough to open the mail and click.
+ */
+export const GUEST_RETURN_EXPIRY_MINUTES = 30
+export const GUEST_RETURN_EXPIRY_SECONDS = GUEST_RETURN_EXPIRY_MINUTES * 60

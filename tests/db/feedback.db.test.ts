@@ -68,8 +68,8 @@ async function reviewed(org: string) {
     },
   })
   const link = await createLink(org, { projectId: project.id, sequenceId: sequence.id })
-  const ana = await registerGuest(org, link.id, { name: 'Ana', email: `ana-${randomBytes(3).toString('hex')}@example.com` })
-  const leo = await registerGuest(org, link.id, { name: 'Leo', email: `leo-${randomBytes(3).toString('hex')}@example.com` })
+  const { guest: ana } = await registerGuest(org, link.id, { name: 'Ana', email: `ana-${randomBytes(3).toString('hex')}@example.com` })
+  const { guest: leo } = await registerGuest(org, link.id, { name: 'Leo', email: `leo-${randomBytes(3).toString('hex')}@example.com` })
   return { sequence, ana, leo }
 }
 
