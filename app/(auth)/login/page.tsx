@@ -8,6 +8,7 @@ import { AuthCard, AuthForm, Field, FormError } from '@/components/auth/AuthCard
 import { GoogleButton } from '@/components/auth/GoogleButton'
 import { signIn } from '@/lib/auth/client'
 import { keepImport, readImportHash } from '@/lib/portalImport'
+import { sameSitePath } from '@/lib/site'
 
 function LoginForm() {
   const [email, setEmail] = useState('')
@@ -24,8 +25,7 @@ function LoginForm() {
    * crafted link send someone from our login straight to an attacker's page
    * with our brand still in their head — the classic open redirect.
    */
-  const raw = params.get('next') ?? ''
-  const next = raw.startsWith('/') && !raw.startsWith('//') ? raw : '/dashboard'
+  const next = sameSitePath(params.get('next') ?? '', '/dashboard')
 
   /*
    * A video sent from the portal to /importar arrives here first when there is

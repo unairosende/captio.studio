@@ -8,3 +8,19 @@
  * wrong about the host is not.
  */
 export const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL ?? 'https://captio.studio').replace(/\/+$/, '')
+
+/**
+ * `raw` as a path on this site, or `fallback` when it would leave it.
+ *
+ * Read by the browser's own URL parser, not by a prefix test: `/\evil.com` and
+ * `/<tab>/evil.com` both start with one slash and both land on evil.com.
+ */
+export function sameSitePath(raw: string, fallback: string): string {
+  const base = 'https://captio.invalid'
+  try {
+    const url = new URL(raw, base)
+    return raw.startsWith('/') && url.origin === base ? url.pathname + url.search + url.hash : fallback
+  } catch {
+    return fallback
+  }
+}
