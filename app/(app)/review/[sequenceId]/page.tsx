@@ -5,6 +5,7 @@ import { getSession, requireOrgContext } from '@/lib/auth/session'
 import { listComments } from '@/lib/db/comments'
 import { getProject } from '@/lib/db/projects'
 import { getSequence, listVersions } from '@/lib/db/sequences'
+import { canAdminSequence, onlyTheAdmin } from '@/lib/sequence-admin'
 import { sequencePlayback } from '@/lib/storage/playback'
 import { listSuggestions } from '@/lib/db/suggestions'
 import { readCues } from '@/lib/subtitles/data'
@@ -27,7 +28,7 @@ interface Props {
 }
 
 export default async function TeamReviewPage({ params, searchParams }: Props) {
-  const [{ orgId, userId }, session, { sequenceId }, { cue }] = await Promise.all([
+  const [{ orgId, userId, role }, session, { sequenceId }, { cue }] = await Promise.all([
     requireOrgContext(),
     getSession(),
     params,
@@ -53,7 +54,12 @@ export default async function TeamReviewPage({ params, searchParams }: Props) {
       key={sequence.version}
       self={{ userId, name: session?.user.name || session?.user.email || 'You' }}
       canEdit
-      canRestore
+      canRestore={canAdminSequence({ userId, role }, sequence.admin_id)}
+      settleRefusal={
+        canAdminSequence({ userId, role }, sequence.admin_id)
+          ? undefined
+          : onlyTheAdmin(sequence.admin_name, 'aplicar o descartar lo que propone el cliente')
+      }
       back={`/projects/${project.id}`}
       project={{ name: project.name }}
       sequence={{

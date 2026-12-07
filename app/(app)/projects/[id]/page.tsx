@@ -26,7 +26,7 @@ interface Props {
 }
 
 export default async function ProjectPage({ params }: Props) {
-  const [{ orgId }, { id }] = await Promise.all([requireOrgContext(), params])
+  const [{ orgId, userId, role }, { id }] = await Promise.all([requireOrgContext(), params])
 
   const [project, sequences, links, clients, org, orgGlossary] = await Promise.all([
     getProject(orgId, id),
@@ -54,6 +54,7 @@ export default async function ProjectPage({ params }: Props) {
 
   return (
     <ProjectClient
+      viewer={{ id: userId, role }}
       project={project}
       sequences={sequences}
       links={links}

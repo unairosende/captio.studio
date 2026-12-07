@@ -21,6 +21,11 @@ import s from './project.module.css'
 interface Props {
   projectId: string
   initial: ReviewLinkSummary[]
+  /**
+   * Why the reader may not hand out or take back a link — to the whole project
+   * (null) or to one sequence — or null when they may (lib/sequence-admin.ts).
+   */
+  refusal: (sequenceId: string | null) => string | null
 }
 
 type Status = 'active' | 'revoked' | 'expired'
@@ -33,7 +38,8 @@ function statusOf(link: ReviewLinkSummary): Status {
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('es-ES')
 
-export default function ReviewLinks({ projectId, initial }: Props) {
+export default function ReviewLinks({ projectId, initial, refusal }: Props) {
+  const projectRefusal = refusal(null)
   const [links, setLinks] = useState(initial)
   const [label, setLabel] = useState('')
   const [canEdit, setCanEdit] = useState(true)
@@ -114,7 +120,8 @@ export default function ReviewLinks({ projectId, initial }: Props) {
             <input type="checkbox" checked={canEdit} onChange={e => setCanEdit(e.target.checked)} />
             puede corregir el texto
           </label>
-          <button className="btn btn-primary" onClick={() => void create()} disabled={busy} aria-busy={busy || undefined}>Nuevo enlace</button>
+          <button className="btn btn-primary" onClick={() => void create()} disabled={busy || !!projectRefusal} aria-busy={busy || undefined}
+            title={projectRefusal ?? undefined}>Nuevo enlace</button>
         </div>
 
         {error && <div className="err">{error}</div>}
@@ -153,7 +160,8 @@ export default function ReviewLinks({ projectId, initial }: Props) {
                   <button className="btn" onClick={() => void copy(link)} title="Copiar el enlace de revisión">
                     {copied === link.id ? 'Copiado' : 'Copiar enlace'}
                   </button>
-                  <button className="btn btn-danger" onClick={() => void revoke(link)}>Revocar</button>
+                  <button className="btn btn-danger" onClick={() => void revoke(link)} disabled={!!refusal(link.sequence_id)}
+                    title={refusal(link.sequence_id) ?? undefined}>Revocar</button>
                 </>
               )}
             </div>

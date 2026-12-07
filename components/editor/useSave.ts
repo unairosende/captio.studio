@@ -22,6 +22,8 @@ interface Saved {
   version: number
   project_id: string
   source_lang?: string | null
+  admin_id?: string | null
+  admin_name?: string | null
   data?: {
     subtitles?: Subtitle[]
     translations?: TranslationStore
@@ -163,6 +165,7 @@ export function useSave() {
       playback: r.json.playback ?? null,
       settings: readSettings((s.data as { settings?: unknown } | undefined)?.settings),
       srcLang: s.source_lang,
+      admin: { id: s.admin_id ?? null, name: s.admin_name ?? null },
     })
     // openSequence emptied them; the page seeds them on first open, this on every switch.
     setProposals(r.json.proposals ?? [])

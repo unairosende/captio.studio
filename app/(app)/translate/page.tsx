@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation'
 import { requireOrgContext, requireUser } from '@/lib/auth/session'
 import { getClient } from '@/lib/db/clients'
 import { getOrgGlossary } from '@/lib/db/org-glossary'
-import { getOrganization } from '@/lib/db/organizations'
+import { getOrganization, listMembers } from '@/lib/db/organizations'
 import { listComments } from '@/lib/db/comments'
 import { listProposals } from '@/lib/db/suggestions'
 import { getProject } from '@/lib/db/projects'
@@ -54,7 +54,7 @@ export default async function TranslatePage({ searchParams }: Props) {
   //
   // Not the gate itself. The gate lives in the API routes, because a limit
   // enforced by the page that draws the button is not a limit.
-  const [project, entitlement, comments, proposals, playback, org, orgGlossary] = await Promise.all([
+  const [project, entitlement, comments, proposals, playback, org, orgGlossary, members] = await Promise.all([
     getProject(orgId, projectId),
     getEntitlement(orgId),
     sequence ? listComments(orgId, sequence.id) : Promise.resolve([]),
@@ -62,6 +62,7 @@ export default async function TranslatePage({ searchParams }: Props) {
     sequence ? sequencePlayback(orgId, sequence.id) : Promise.resolve(null),
     getOrganization(orgId),
     getOrgGlossary(orgId),
+    listMembers(orgId),
   ])
 
   // Scoped by organisation, so an id belonging to somebody else is simply not
@@ -76,6 +77,7 @@ export default async function TranslatePage({ searchParams }: Props) {
     <TranslateClient
       user={{ id: userId, email: user.email, name: user.name, role }}
       entitlement={entitlement}
+      members={members.map(m => ({ id: m.user_id, name: m.name || m.email }))}
       project={{
         id: project.id,
         name: project.name,
@@ -91,6 +93,7 @@ export default async function TranslatePage({ searchParams }: Props) {
           ...readCues(sequence.data),
           settings: readSettings((sequence.data as { settings?: unknown } | null)?.settings),
           srcLang: sequence.source_lang,
+          admin: { id: sequence.admin_id, name: sequence.admin_name ?? null },
           comments,
           proposals,
           playback,

@@ -13,12 +13,15 @@ import type { ProjectSummary } from '@/lib/db/projects'
 import type { ReviewLinkSummary } from '@/lib/db/review-links'
 import type { SequenceSummary } from '@/lib/db/sequences'
 import { describeSequence, shortLang } from '@/lib/lang'
+import { canAdminSequence, onlyTheAdmin } from '@/lib/sequence-admin'
 import { suggestionKey, type VariantSuggestion } from '@/lib/subtitles'
 
 import ReviewLinks from './ReviewLinks'
 import s from './project.module.css'
 
 interface Props {
+  /** Who is reading, for what only a sequence's administrator does (lib/sequence-admin.ts). */
+  viewer: { id: string; role: string }
   project: ProjectSummary
   sequences: SequenceSummary[]
   links: ReviewLinkSummary[]
@@ -40,7 +43,14 @@ interface Props {
  * is the thing the project exists to hold. Somebody setting up a job spells
  * the character names once, here, before anybody starts on reel one.
  */
-export default function ProjectClient({ project, sequences, links, clients, client, org, suggestions }: Props) {
+export default function ProjectClient({ viewer, project, sequences, links, clients, client, org, suggestions }: Props) {
+  const who = { userId: viewer.id, role: viewer.role }
+  const mayAdmin = (q: SequenceSummary) => canAdminSequence(who, q.admin_id)
+  const linkRefusal = (sequenceId: string | null): string | null => {
+    if (!sequenceId) return canAdminSequence(who, null) ? null : 'Solo los administradores del equipo pueden dar o retirar enlaces a todo el proyecto.'
+    const q = sequences.find(x => x.id === sequenceId)
+    return !q || mayAdmin(q) ? null : onlyTheAdmin(q.admin_name, 'retirar su enlace')
+  }
   const router = useRouter()
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -229,7 +239,7 @@ export default function ProjectClient({ project, sequences, links, clients, clie
               <div key={q.id} className={`card ${s.seqCard}`}>
                 <button className={s.seqOpen} onClick={() => router.push(`/translate?sequence=${q.id}`)}>
                   <div className={s.seqName}>{q.name}</div>
-                  <div className={s.seqMeta}>{describeSequence(q)}</div>
+                  <div className={s.seqMeta}>{describeSequence(q)}{q.admin_name && ` · Administra ${q.admin_name}`}</div>
                 </button>
                 <div className={s.seqFoot}>
                   <span className={s.seqAgo} suppressHydrationWarning>{ago(q.updated_at)}</span>
@@ -237,7 +247,8 @@ export default function ProjectClient({ project, sequences, links, clients, clie
                   {/* Every language side by side, with the client's notes: the
                       view the client gets through a link, opened from inside. */}
                   <button className="btn btn-quiet" onClick={() => router.push(`/review/${q.id}`)}>Revisión</button>
-                  <button className="btn btn-danger" disabled={busyId === q.id} aria-busy={busyId === q.id || undefined} onClick={() => void removeSequence(q)}>Borrar</button>
+                  <button className="btn btn-danger" disabled={busyId === q.id || !mayAdmin(q)} aria-busy={busyId === q.id || undefined}
+                    title={mayAdmin(q) ? undefined : onlyTheAdmin(q.admin_name, 'borrarla')} onClick={() => void removeSequence(q)}>Borrar</button>
                 </div>
               </div>
             ))}
@@ -246,7 +257,7 @@ export default function ProjectClient({ project, sequences, links, clients, clie
 
         {/* The client's way in. Below the sequences because it opens all of
             them, and above the glossary because it is used far more often. */}
-        <ReviewLinks projectId={project.id} initial={links} />
+        <ReviewLinks projectId={project.id} initial={links} refusal={linkRefusal} />
 
         {/* ── Cliente ─────────────────────────────────────────────────────
             Above the glossaries because it decides whether there are one or

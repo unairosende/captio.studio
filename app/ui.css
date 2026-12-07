@@ -318,6 +318,10 @@ textarea.field { height: auto; min-height: calc(var(--ctl) * 2); padding: var(--
 }
 .tab:hover .tab-x, .tab[aria-selected="true"] .tab-x, .tab[data-state="hover"] .tab-x { opacity: 1; }
 .tab-x:hover { background: var(--danger-bg); color: var(--danger); }
+/* Solo quien administra la secuencia quita idiomas: la × sigue ahí, apagada, y dice a quién pedirlo. */
+.tab-x[aria-disabled="true"] { cursor: default; }
+.tab-x[aria-disabled="true"]:hover { background: none; color: var(--ink-3); }
+.tab:hover .tab-x[aria-disabled="true"], .tab[aria-selected="true"] .tab-x[aria-disabled="true"] { opacity: .4; }
 
 /* Comparando, una pestaña se pliega en una tira con el nombre escrito hacia
    abajo, que cuelga de la cabecera pegajosa sobre su columna vacía. Pulsar

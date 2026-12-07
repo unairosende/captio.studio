@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { send } from '@/lib/api'
 import { resolveLanguage, shortLang } from '@/lib/lang'
 import type { PortalReply } from '@/lib/portalSend'
-import { useSubtitleStore } from '@/store/useSubtitleStore'
+import { canAdmin, useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
 import { tabText } from './useJobs'
@@ -29,6 +29,7 @@ import { tabText } from './useJobs'
  */
 export default function SendToPortal() {
   const { settings, activeTab, srcLang, sequenceId, sequenceName, subtitles, translations } = useSubtitleStore()
+  const mayAdmin = useSubtitleStore(canAdmin)
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState<PortalReply & { idioma: string; at: string } | null>(null)
   const [error, setError] = useState<{ idioma: string; text: string } | null>(null)
@@ -63,7 +64,7 @@ export default function SendToPortal() {
     <div>
       <span className="caps">Portal de Keweke</span>
       <button className={`btn ${s.follows}`} data-cmd="Enviar al portal la pestaña en pantalla" aria-busy={busy || undefined}
-        disabled={!cues?.length || !idioma} onClick={() => void go()}>
+        disabled={!cues?.length || !idioma || !mayAdmin} onClick={() => void go()}>
         {done ? `Volver a enviar ${label}` : `Enviar ${label} al portal`}
       </button>
       {!done && <div className={`${s.hint} ${s.follows}`}>

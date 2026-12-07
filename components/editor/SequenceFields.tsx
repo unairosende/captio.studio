@@ -18,10 +18,12 @@ export type Changed = 'layout' | 'sdh' | 'lang'
  * deaf and hard of hearing. The dialog that creates a sequence shows them and
  * so does Propiedades; both write straight to the store.
  */
-export default function SequenceFields({ idPrefix, onChange }: {
+export default function SequenceFields({ idPrefix, onChange, locked }: {
   /** Two of these can be on the page at once — the dialog over the panel. */
   idPrefix: string
   onChange?: (what: Changed) => void
+  /** Why they cannot be changed here, when they cannot: lib/sequence-admin.ts. */
+  locked?: string
 }) {
   const { settings, srcLang, setSettings, setSrcLang } = useSubtitleStore()
   const qc = qcFor(settings)
@@ -39,7 +41,7 @@ export default function SequenceFields({ idPrefix, onChange }: {
   }
 
   return (
-    <div className={s.fields}>
+    <fieldset className={s.fields} disabled={!!locked} title={locked}>
       <div>
         <label className="caps" htmlFor={`${idPrefix}Lang`}>Idioma del original</label>
         <LangPicker id={`${idPrefix}Lang`} auto value={srcLang} onChange={l => { setSrcLang(l); onChange?.('lang') }} />
@@ -75,7 +77,7 @@ export default function SequenceFields({ idPrefix, onChange }: {
       <div className={s.radios}>
         <label><input type="checkbox" checked={settings.sdh} onChange={e => set({ sdh: e.target.checked }, 'sdh')} /> Para sordos (SDH): transcribir los sonidos y quién habla</label>
       </div>
-    </div>
+    </fieldset>
   )
 }
 

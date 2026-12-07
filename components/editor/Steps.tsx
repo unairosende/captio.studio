@@ -8,7 +8,8 @@ import { TRIAL } from '@/lib/plans'
 import { DEFAULT_LANGS, shortLang } from '@/lib/lang'
 import type { ParseHint, SubtitleFormat } from '@/lib/subtitles'
 import { formatDuration } from '@/lib/usage'
-import { useSubtitleStore } from '@/store/useSubtitleStore'
+import { onlyTheAdmin } from '@/lib/sequence-admin'
+import { canAdmin, useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
 import LangPicker from './LangPicker'
@@ -79,8 +80,13 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
   const {
     subtitles, translations, activeTab, srcLang, tgtLang, playback,
     translateJob, transcribeJob, reviewJob, backTranslateJob,
-    setSrcLang, setTgtLang, clearAll,
+    setSrcLang, setTgtLang, clearAll, admin, savedSrcLang,
   } = useSubtitleStore()
+  const mayAdmin = useSubtitleStore(canAdmin)
+  // Anybody chooses the original language the first time; changing it is the administrator's.
+  const srcLocked = !mayAdmin && savedSrcLang && savedSrcLang !== 'Auto-detect'
+    ? onlyTheAdmin(admin.name, 'cambiar el idioma original')
+    : undefined
 
   const importJob = useImport()
   const translate = useTranslate()
@@ -170,7 +176,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
                 {/* The sequence's own language, the one Traducir reads from too: one value, wherever it is chosen. */}
                 <div>
                   <label className="caps" htmlFor="xcLang">Idioma del audio</label>
-                  <LangPicker id="xcLang" auto value={srcLang} onChange={setSrcLang} />
+                  <LangPicker id="xcLang" auto value={srcLang} onChange={setSrcLang} locked={srcLocked} />
                 </div>
                 {media ? (
                   <div className={s.file}>
@@ -200,7 +206,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
               <>
                 <div>
                   <label className="caps" htmlFor="srcLang">Idioma de origen</label>
-                  <LangPicker id="srcLang" auto value={srcLang} onChange={setSrcLang} />
+                  <LangPicker id="srcLang" auto value={srcLang} onChange={setSrcLang} locked={srcLocked} />
                 </div>
                 <div>
                   <label className="caps" htmlFor="tgtLang">Idioma de destino</label>
@@ -271,6 +277,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
             {/* 05 · Enviar */}
             {open === 'send' && (
               <>
+                {!mayAdmin && <div className={s.hint}>{onlyTheAdmin(admin.name, 'enviarla al cliente')}</div>}
                 <ReviewLink />
                 <SendToPortal />
               </>

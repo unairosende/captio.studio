@@ -6,7 +6,9 @@ import CommentThread from '@/components/comments/CommentThread'
 import { shortLang } from '@/lib/lang'
 import { applyFix, qcFor, qcTrack, srtToSec, wordDiff } from '@/lib/subtitles'
 import { seekTo } from '@/lib/timeline/playhead'
-import { termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
+import { send } from '@/lib/api'
+import { onlyTheAdmin } from '@/lib/sequence-admin'
+import { canAdmin, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
 import type { Filter } from './CueTable'
@@ -42,8 +44,26 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
     subtitles, translations, backTranslations, reviewNotes, activeTab, settings, allowRephrase, glossary, client, org, comments, proposals, sequenceId,
     selected, select, playback, translateJob, reviewJob, backTranslateJob, transcribeJob,
     setAllowRephrase, setGlossary, setComments, clearReviewNotes, pushUndo, updateSource, updateSubtitle,
+    admin, members, me, sequenceName, setAdmin,
   } = useSubtitleStore()
+  const mayAdmin = useSubtitleStore(canAdmin)
   const passes = usePasses()
+  const [handing, setHanding] = useState(false)
+  const [handError, setHandError] = useState<string | null>(null)
+
+  /** Hand the sequence to somebody else. Not an edit: nothing to save, no version, no conflict. */
+  async function handOver(to: string) {
+    const who = members.find(m => m.id === to)
+    if (!sequenceId || !who || to === admin.id) return
+    const keeps = me && (me.role === 'owner' || me.role === 'admin')
+    if (!confirm(`¿Pasar «${sequenceName}» a ${who.name}?${keeps ? '' : ' Dejarás de poder borrarla, enviarla o aplicar el feedback del cliente.'}`)) return
+    setHanding(true)
+    setHandError(null)
+    const r = await send(`/api/sequences/${sequenceId}`, { adminId: to }, 'PATCH')
+    setHanding(false)
+    if (!r.ok) { setHandError(r.error); return }
+    setAdmin({ id: who.id, name: who.name })
+  }
   const translate = useTranslate()
   const transcribe = useTranscribe()
   const langs = Object.keys(translations)
@@ -285,9 +305,32 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
         {/* ── Propiedades ─────────────────────────────────────────────────── */}
         {open === 'props' && (
           <>
+            {sequenceId && (
+              <div className={s.section}>
+                <label className="caps" htmlFor="pAdmin">Administra</label>
+                {mayAdmin ? (
+                  <div className="select-wrap">
+                    <select id="pAdmin" className="field" value={admin.id ?? ''} aria-busy={handing || undefined}
+                      disabled={handing} onChange={e => void handOver(e.target.value)}>
+                      {!members.some(m => m.id === admin.id) && <option value={admin.id ?? ''}>{admin.name ?? 'Los administradores del equipo'}</option>}
+                      {members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    </select>
+                  </div>
+                ) : (
+                  <div>{admin.name ?? 'Los administradores del equipo'}</div>
+                )}
+                <div className={s.hint}>
+                  {mayAdmin
+                    ? 'Borra la secuencia, cambia su nombre, sus idiomas y sus propiedades, la envía al cliente y aplica su feedback. Los demás escriben, comentan y traducen.'
+                    : onlyTheAdmin(admin.name, 'cambiar lo de esta sección, enviarla o aplicar el feedback del cliente')}
+                </div>
+                {handError && <div className={s.jobMsg} data-tone="danger" role="alert">{handError}</div>}
+              </div>
+            )}
             <div className={s.section}>
               <span className="caps">Secuencia</span>
-              <SequenceFields key={sequenceId ?? 'new'} idPrefix="p" onChange={mark} />
+              <SequenceFields key={sequenceId ?? 'new'} idPrefix="p" onChange={mark}
+                locked={mayAdmin ? undefined : onlyTheAdmin(admin.name, 'cambiar las propiedades')} />
               <div className={s.radios}>
                 <label><input type="checkbox" checked={allowRephrase} onChange={e => setAllowRephrase(e.target.checked)} /> Permitir reformular para que quepa</label>
               </div>

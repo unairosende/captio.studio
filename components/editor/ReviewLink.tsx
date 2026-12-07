@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { send } from '@/lib/api'
 import { REVIEW_LINK_EXPIRY_DAYS } from '@/lib/auth/expiry'
 import type { ReviewLinkRow } from '@/lib/db/review-links'
-import { useSubtitleStore } from '@/store/useSubtitleStore'
+import { canAdmin, useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
 
@@ -19,6 +19,7 @@ import s from './editor.module.css'
  */
 export default function ReviewLink() {
   const { projectId, sequenceId, sequenceName } = useSubtitleStore()
+  const mayAdmin = useSubtitleStore(canAdmin)
   const [busy, setBusy] = useState(false)
   const [link, setLink] = useState<{ url: string; until: string } | null>(null)
   const [copied, setCopied] = useState(false)
@@ -66,7 +67,7 @@ export default function ReviewLink() {
         </>
       ) : (
         <>
-          <button className={`btn ${s.follows}`} aria-busy={busy || undefined} disabled={!sequenceId} onClick={() => void make()}>
+          <button className={`btn ${s.follows}`} aria-busy={busy || undefined} disabled={!sequenceId || !mayAdmin} onClick={() => void make()}>
             Enlace de revisión de esta secuencia
           </button>
           <div className={`${s.hint} ${s.follows}`}>

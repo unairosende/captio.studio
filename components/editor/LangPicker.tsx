@@ -17,12 +17,14 @@ const OTHER = '__other__'
  * committed on Enter or on leaving the field, not per keystroke: the sequence
  * fields save on every change.
  */
-export default function LangPicker({ id, value, onChange, auto = false }: {
+export default function LangPicker({ id, value, onChange, auto = false, locked }: {
   id: string
   value: string
   onChange: (lang: string) => void
   /** Offer 'Auto-detect': the language of the audio, never a target. */
   auto?: boolean
+  /** Why it cannot be changed here, when it cannot: shown as its tooltip. */
+  locked?: string
 }) {
   const [typing, setTyping] = useState(false)
   const [draft, setDraft] = useState('')
@@ -41,7 +43,7 @@ export default function LangPicker({ id, value, onChange, auto = false }: {
   return (
     <>
       <div className="select-wrap">
-        <select id={id} className="field" value={typing ? OTHER : value}
+        <select id={id} className="field" value={typing ? OTHER : value} disabled={!!locked} title={locked}
           onChange={e => {
             if (e.target.value === OTHER) { setDraft(''); setTyping(true) } else { setTyping(false); onChange(e.target.value) }
           }}>

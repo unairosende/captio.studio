@@ -11,6 +11,7 @@ import type { GlossaryEntry, ReviewNote } from '../lib/ai/prompt.ts'
 import type { AnchorEdit, AnchorOp, ProjectComment, Proposal } from '../types/comment.ts'
 import type { Playback } from '../types/media.ts'
 import { deleteAnchors, splitAnchors } from '../types/comment.ts'
+import { canAdminSequence } from '../lib/sequence-admin.ts'
 import { DEFAULT_SETTINGS, deleteCue, mergeGlossaries, qcFor, qcTrack, splitCue, type SequenceSettings } from '../lib/subtitles/index.ts'
 
 /**
@@ -239,6 +240,24 @@ interface AppState {
    * meantime. Without it the second person to save silently erases the first.
    */
   sequenceVersion: number | null
+  /**
+   * Who is at the keyboard, set once by the page. With `admin` it decides what
+   * the editor offers: see `canAdmin` below and lib/sequence-admin.ts.
+   */
+  me: { id: string; name: string; role: string } | null
+  setMe: (me: { id: string; name: string; role: string }) => void
+  /** Everybody in the organisation, whom the sequence can be handed to. */
+  members: { id: string; name: string }[]
+  setMembers: (members: { id: string; name: string }[]) => void
+  /** Who administers the open sequence; null id leaves it to the organisation's admins. */
+  admin: { id: string | null; name: string | null }
+  setAdmin: (admin: { id: string | null; name: string | null }) => void
+  /**
+   * The original language as stored. Anybody may choose it the first time;
+   * changing it afterwards is the administrator's, and the server compares
+   * with what it holds, not with what is on screen.
+   */
+  savedSrcLang: string | null
   /** Whether there is work here that is not in the database. */
   dirty: boolean
   /**
@@ -288,6 +307,8 @@ interface AppState {
     settings?: SequenceSettings
     /** The language spoken in it, as saved; null when never chosen. */
     srcLang?: string | null
+    /** Who administers it, as the server read it. */
+    admin?: { id: string | null; name: string | null }
   }) => void
   /**
    * The save came back. `sent` is the state the request was built from, when
@@ -400,6 +421,10 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     }),
   sequenceId: null,
   sequenceName: 'Untitled',
+  me: null,
+  members: [],
+  admin: { id: null, name: null },
+  savedSrcLang: null,
   sequenceVersion: null,
   dirty: false,
   epoch: 0,
@@ -426,6 +451,8 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     mediaId: null,
     playback: s.playback ?? null,
     sequenceVersion: s.version,
+    admin: s.admin ?? { id: null, name: null },
+    savedSrcLang: s.srcLang ?? null,
     settings: s.settings ?? DEFAULT_SETTINGS,
     srcLang: s.srcLang || 'Auto-detect',
     // Freshly loaded is by definition identical to what is stored.
@@ -450,6 +477,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
         sequenceId: id,
         sequenceName: s.sequenceName === was.sequenceName ? name : s.sequenceName,
         sequenceVersion: version,
+        savedSrcLang: was.srcLang,
         dirty: later,
         glossaryDirty: s.glossaryDirty && s.glossary !== was.glossary,
         anchorOps: s.anchorOps.slice(was.anchorOps.length),
@@ -473,6 +501,9 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     sequenceId: null,
     sequenceName: 'Untitled',
     sequenceVersion: null,
+    // Whoever starts it makes it, so administers it (lib/db/sequences.ts createSequence).
+    admin: { id: st.me?.id ?? null, name: st.me?.name ?? null },
+    savedSrcLang: null,
     mediaId: null,
     playback: null,
     // A new sequence starts from the defaults; the dialog that opens it sets its own.
@@ -589,6 +620,9 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
 
   setComments: comments => set({ comments }),
   setProposals: proposals => set({ proposals }),
+  setMe: me => set({ me }),
+  setMembers: members => set({ members }),
+  setAdmin: admin => set({ admin }),
 
   /**
    * Move a cue in time, in every language at once.
@@ -712,3 +746,13 @@ export const reopened = (epoch: number): boolean => useSubtitleStore.getState().
 
 /** Whether cue numbers have moved since `renumbered` was read: a job's answer by number is then misplaced. */
 export const renumberedSince = (renumbered: number): boolean => useSubtitleStore.getState().renumbered !== renumbered
+
+/**
+ * Whether the person at the keyboard may do what only the open sequence's
+ * administrator does. A sequence not saved yet is theirs: saving makes them its
+ * maker. The server asks the same question and has the last word.
+ */
+export function canAdmin(st: Pick<AppState, 'me' | 'admin' | 'sequenceId'>): boolean {
+  if (!st.me) return false
+  return !st.sequenceId || canAdminSequence({ userId: st.me.id, role: st.me.role }, st.admin.id)
+}

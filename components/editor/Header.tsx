@@ -7,7 +7,8 @@ import { useRouter } from 'next/navigation'
 import Dialog from '@/components/Dialog'
 import { api } from '@/lib/api'
 import { signOut as endSession } from '@/lib/auth/client'
-import { useSubtitleStore } from '@/store/useSubtitleStore'
+import { onlyTheAdmin } from '@/lib/sequence-admin'
+import { canAdmin, useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
 import { useSave } from './useSave'
@@ -63,7 +64,8 @@ interface Props {
  */
 export default function Header({ user, project, onPalette, onTeam, onShortcuts }: Props) {
   const router = useRouter()
-  const { sequenceName, setSequenceName, subtitles, translations, glossary, mediaId } = useSubtitleStore()
+  const { sequenceName, setSequenceName, subtitles, translations, glossary, mediaId, admin } = useSubtitleStore()
+  const mayAdmin = useSubtitleStore(canAdmin)
   const save = useSave()
   const autosave = useSyncExternalStore(subscribeAutosave, readAutosave, () => true)
 
@@ -183,6 +185,8 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
             onChange={e => setSequenceName(e.target.value)}
             aria-label="Nombre de la secuencia"
             spellCheck={false}
+            disabled={!mayAdmin}
+            title={mayAdmin ? undefined : onlyTheAdmin(admin.name, 'cambiar el nombre')}
           />
           <button className="btn btn-quiet" aria-label="Otras secuencias" aria-expanded={seqMenu} onClick={() => setSeqMenu(v => !v)}>▾</button>
           {seqMenu && (
@@ -201,6 +205,7 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
             </div>
           )}
         </div>
+        {save.sequenceId && admin.name && <span className={s.admin}>Administra: {admin.name}</span>}
       </nav>
 
       <div className={s.saveGroup}>

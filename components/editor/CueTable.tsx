@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { shortLang } from '@/lib/lang'
 import { cueCps, nameFixed, qcFor, srtToSec, type Substitution } from '@/lib/subtitles'
 import { playheadSeconds, seekTo } from '@/lib/timeline/playhead'
-import { qualityOf, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
+import { onlyTheAdmin } from '@/lib/sequence-admin'
+import { canAdmin, qualityOf, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 import type { Subtitle } from '@/types/subtitle'
 
 import s from './editor.module.css'
@@ -48,8 +49,9 @@ interface Editing { index: number; col: Col; caret: number }
 export default function CueTable({ filter, onFilter, onImport, onComment, viewer, onViewer }: Props) {
   const {
     subtitles, translations, activeTab, viewMode, settings, srcLang, glossary, client, org, comments, proposals, reviewNotes, translateJob, sequenceId,
-    selected, select, switchToTab, closeTab, setViewMode, updateSubtitle, updateSource, pushUndo, splitSubtitle, deleteSubtitle,
+    selected, select, switchToTab, closeTab, setViewMode, updateSubtitle, updateSource, pushUndo, splitSubtitle, deleteSubtitle, admin,
   } = useSubtitleStore()
+  const mayAdmin = useSubtitleStore(canAdmin)
 
   const qc = useMemo(() => qcFor(settings), [settings])
   const langs = Object.keys(translations)
@@ -333,10 +335,13 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
           <span className="tab-fold" role="button" tabIndex={-1} aria-label={`Plegar ${label(col)}`} title={`Plegar ${label(col)}`}
             onClick={e => { e.stopPropagation(); fold(col) }}>‹</span>
         )}
-        {col !== 'source' && (
+        {col !== 'source' && (mayAdmin ? (
           <span className="tab-x" role="button" tabIndex={-1} aria-label={`Quitar ${col}`} title={`Quitar ${col}`}
             onClick={e => { e.stopPropagation(); if (confirm(`¿Quitar ${col} de esta secuencia?`)) closeTab(col) }}>×</span>
-        )}
+        ) : (
+          <span className="tab-x" role="button" tabIndex={-1} aria-disabled="true" aria-label={`Quitar ${col}`}
+            title={onlyTheAdmin(admin.name, 'quitar idiomas')} onClick={e => e.stopPropagation()}>×</span>
+        ))}
       </button>
     )
   }

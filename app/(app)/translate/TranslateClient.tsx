@@ -31,6 +31,8 @@ interface Props {
    * refused anyway.
    */
   user: { id: string; email: string; name: string; role: string }
+  /** Everybody in the organisation: whom a sequence can be handed to. */
+  members: { id: string; name: string }[]
   entitlement: Entitlement
   /** The project being worked inside. Always present: the page refuses without one. */
   project: {
@@ -61,6 +63,8 @@ interface Props {
     playback: Playback | null
     settings: SequenceSettings
     srcLang: string | null
+    /** Who administers it (lib/sequence-admin.ts). */
+    admin: { id: string | null; name: string | null }
   } | null
 }
 
@@ -76,10 +80,10 @@ interface Props {
  * here; what changed is where each control appears, which is only where it
  * applies.
  */
-export default function TranslateClient({ user, entitlement, project, sequence }: Props) {
+export default function TranslateClient({ user, members, entitlement, project, sequence }: Props) {
   // Actions only, picked out: the whole store here re-rendered the entire editor on every keystroke.
-  const { undo, redo, openSequence, newSequence, setComments, setProposals, setClient, setOrg } = useSubtitleStore(
-    useShallow(st => ({ undo: st.undo, redo: st.redo, openSequence: st.openSequence, newSequence: st.newSequence, setComments: st.setComments, setProposals: st.setProposals, setClient: st.setClient, setOrg: st.setOrg })),
+  const { undo, redo, openSequence, newSequence, setComments, setProposals, setClient, setOrg, setMe, setMembers } = useSubtitleStore(
+    useShallow(st => ({ undo: st.undo, redo: st.redo, openSequence: st.openSequence, newSequence: st.newSequence, setComments: st.setComments, setProposals: st.setProposals, setClient: st.setClient, setOrg: st.setOrg, setMe: st.setMe, setMembers: st.setMembers })),
   )
   const [team, setTeam] = useState(false)
   const [palette, setPalette] = useState(false)
@@ -118,6 +122,9 @@ export default function TranslateClient({ user, entitlement, project, sequence }
   useEffect(() => {
     setClient(project.client)
     setOrg(project.org)
+    // Before either branch: a new sequence is administered by whoever starts it.
+    setMe({ id: user.id, name: user.name, role: user.role })
+    setMembers(members)
     if (sequence) {
       openSequence({
         id: sequence.id,
@@ -128,6 +135,7 @@ export default function TranslateClient({ user, entitlement, project, sequence }
         playback: sequence.playback,
         settings: sequence.settings,
         srcLang: sequence.srcLang,
+        admin: sequence.admin,
         projectId: project.id,
         projectName: project.name,
         glossary: project.glossary,

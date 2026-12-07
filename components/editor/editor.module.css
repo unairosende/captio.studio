@@ -505,7 +505,7 @@
 /* ── Propiedades de la secuencia ────────────────────────────────────────── */
 
 /* Los campos de la secuencia, en el diálogo que la crea y en Propiedades. */
-.fields { display: grid; gap: var(--sp-3); }
+.fields { display: grid; gap: var(--sp-3); min-inline-size: 0; }
 .fields :global(.caps) { display: block; margin-bottom: var(--sp-1); }
 .fieldPair { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-3); }
 .chars { width: 72px; font-family: var(--mono); }
@@ -528,3 +528,9 @@
 .keyGroup { display: grid; gap: 2px; padding: var(--sp-2) 0; }
 .keyGroup :global(.caps) { padding: var(--sp-1) var(--sp-2); }
 .keyGroup :global(.row) { min-height: 30px; }
+
+/* Quién administra la secuencia, junto a su nombre: a quién pedir lo que no
+   puedes hacer tú (lib/sequence-admin.ts). */
+.admin { flex: none; margin-left: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-3); white-space: nowrap; }
+.seqName:disabled { cursor: default; }
+.seqName:disabled:hover { border-color: transparent; }

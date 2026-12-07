@@ -46,8 +46,16 @@ export interface ReviewProps {
   /** Whose notes carry a delete button, and how to greet them. */
   self: { userId?: string; guestId?: string; name: string }
   canEdit: boolean
-  /** Restoring a version rewrites the whole track — the team's call, never a client's. */
+  /**
+   * Restoring a version rewrites the whole track — the team's call, never a
+   * client's, and within the team the sequence administrator's.
+   */
   canRestore: boolean
+  /**
+   * Why the reader may not apply or discard the client's proposals, when they
+   * may not: only the sequence's administrator settles them (lib/sequence-admin.ts).
+   */
+  settleRefusal?: string
   /** Where the project is: the crumb before the sequence's name. None for a link to one sequence. */
   back?: string
   project: { name: string }
@@ -105,7 +113,7 @@ const when = (iso: string) =>
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 export default function ReviewClient(props: ReviewProps) {
-  const { token, guestToken, self, canEdit, canRestore, back, project, sequence, playback, focusCue } = props
+  const { token, guestToken, self, canEdit, canRestore, settleRefusal, back, project, sequence, playback, focusCue } = props
   const router = useRouter()
 
   // A client's corrections are proposals (lib/db/suggestions.ts): they see them
@@ -665,7 +673,7 @@ export default function ReviewClient(props: ReviewProps) {
                       <span className={s.changeWhere}>
                         <a href={`#cue-${p.cue_index}`}>#{p.cue_index}</a> · {label(p.lang)} · {p.author_name}
                       </span>
-                      <button className="btn btn-quiet" onClick={() => void discard(p)}>Descartar</button>
+                      <button className="btn btn-quiet" onClick={() => void discard(p)} disabled={!!settleRefusal} title={settleRefusal}>Descartar</button>
                     </div>
                     <div className={s.changeText}>
                       {wordDiff(now ?? '', p.text).map((op, i) =>
@@ -686,7 +694,8 @@ export default function ReviewClient(props: ReviewProps) {
                 <button
                   className="btn btn-primary"
                   aria-busy={applying || undefined}
-                  disabled={applying || unsaved > 0}
+                  disabled={applying || unsaved > 0 || !!settleRefusal}
+                  title={settleRefusal}
                   onClick={() => void applyFeedback()}
                 >
                   Aplicar feedback · {plural(suggestions.length, 'cambio', 'cambios')}
