@@ -459,8 +459,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            'Save this sequence before translating it. The plan is measured in minutes of ' +
-            'material, and what is not saved has nothing to measure yet.',
+            'Guarda la secuencia antes de traducirla: el plan se cuenta en minutos de ' +
+            'material, y lo que no está guardado todavía no se puede medir.',
         },
         { status: 400 },
       )
