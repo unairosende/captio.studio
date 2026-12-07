@@ -21,6 +21,13 @@ create table if not exists billed_material (
   billed_at    timestamptz not null default now()
 );
 
+-- A transcription holds the upload's declared length here before the provider
+-- is paid, so ten jobs started at once cannot all fit in one minute of trial.
+-- Set means a hold: replaced by the real charge when the transcript arrives,
+-- deleted if it fails, and ignored once it lapses, so a function killed
+-- mid-job gives the minutes back on its own.
+alter table billed_material add column if not exists held_until timestamptz;
+
 create index if not exists billed_material_org_month_idx on billed_material (org_id, billed_at);
 
 -- See 0020: said again rather than assumed from 0010's default privileges.

@@ -4,6 +4,7 @@ import {
   currentMonthCostUsd,
   currentMonthMediaSeconds,
   getLiveSubscription,
+  holdMedia,
   totalCostUsd,
   trialMediaSeconds,
   type UsageKind,
@@ -143,6 +144,39 @@ export async function checkAllowance(orgId: string, kind: UsageKind): Promise<Al
   if (cap === null) return allowance
   const spent = entitlement.status === 'trial' ? await totalCostUsd(orgId) : await currentMonthCostUsd(orgId)
   return spent >= cap ? { ...allowance, allowed: false, status: 'spend-cap' } : allowance
+}
+
+/**
+ * checkAllowance for a transcription, with the upload's declared length held
+ * against what is left before the provider is paid — see holdMedia.
+ *
+ * The hold's id goes to billMedia, which swaps it for the real charge, or to
+ * releaseHold if the job fails. Null when nothing was held: our own
+ * organisations and a plan we cannot price have nothing to hold against.
+ */
+export async function reserveTranscription(
+  orgId: string,
+  mediaId: string,
+  declaredSeconds: number,
+): Promise<{ allowance: Allowance; holdId: string | null }> {
+  const allowance = await checkAllowance(orgId, 'transcribe')
+  if (!allowance.allowed) return { allowance, holdId: null }
+
+  const { monthly } = allowance
+  const hold = allowance.remaining
+    ? await holdMedia(orgId, mediaId, declaredSeconds, 'ever', used => remainingFrom(used).mediaSeconds > 0)
+    : monthly
+      ? await holdMedia(orgId, mediaId, declaredSeconds, 'month', used => Math.ceil(used / 60) < monthly.limit)
+      : null
+
+  if (hold === false) {
+    // Another job took what was left between the check and the lock.
+    const refused: Allowance = allowance.remaining
+      ? { ...allowance, allowed: false, status: 'exhausted', remaining: { mediaSeconds: 0 } }
+      : { ...allowance, allowed: false, status: 'over-plan', monthly: monthly && { ...monthly, remaining: 0 } }
+    return { allowance: refused, holdId: null }
+  }
+  return { allowance, holdId: hold }
 }
 
 /**

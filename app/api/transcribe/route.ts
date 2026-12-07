@@ -2,9 +2,9 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 import { MAX_GLOSSARY, parseGlossary } from '@/app/api/projects/route'
 import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
-import { billMedia, logUsage } from '@/lib/db/billing'
+import { billMedia, logUsage, releaseHold } from '@/lib/db/billing'
 import { getMedia } from '@/lib/db/media'
-import { checkAllowance, paywallResponse } from '@/lib/entitlement'
+import { paywallResponse, reserveTranscription } from '@/lib/entitlement'
 import { costUsd } from '@/lib/pricing'
 import { StorageNotConfiguredError, presign } from '@/lib/storage/r2'
 import {
@@ -30,6 +30,13 @@ const MODEL = 'scribe_v2'
 
 /** Long enough for the provider to fetch a large object and start working. */
 const READ_WINDOW = 15 * 60
+
+/**
+ * How long Scribe may take, in milliseconds. Short of maxDuration, so the
+ * function is still alive to give the held minutes back and say so; killed by
+ * Vercel instead, it would leave ElevenLabs paid and nothing recorded.
+ */
+const SCRIBE_TIMEOUT = 270_000
 
 /** Scribe charges 20% over the base rate for a request that carries keyterms. */
 const KEYTERM_SURCHARGE = 1.2
@@ -89,99 +96,130 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Upload not found' }, { status: 404 })
   }
 
-  const allowance = await checkAllowance(ctx.orgId, 'transcribe')
+  // Checked and held in one step, against the length the upload declared, so
+  // jobs started together cannot all pass on the same minute (see holdMedia).
+  const { allowance, holdId } = await reserveTranscription(ctx.orgId, mediaId, Number(media.duration_seconds ?? 0))
   if (!allowance.allowed) return paywallResponse(allowance)
 
-  let readUrl: string
+  let charged = false
   try {
-    readUrl = presign('GET', media.storage_key, { expiresIn: READ_WINDOW })
-  } catch (err) {
-    if (err instanceof StorageNotConfiguredError) {
-      return NextResponse.json({ error: err.message }, { status: err.status })
+    let readUrl: string
+    try {
+      readUrl = presign('GET', media.storage_key, { expiresIn: READ_WINDOW })
+    } catch (err) {
+      if (err instanceof StorageNotConfiguredError) {
+        return NextResponse.json({ error: err.message }, { status: err.status })
+      }
+      throw err
     }
-    throw err
+
+    const form = new FormData()
+    form.append('cloud_storage_url', readUrl)
+    form.append('model_id', MODEL)
+    // The point of this provider: without it, two people talking share a cue.
+    form.append('diarize', 'true')
+    form.append('timestamps_granularity', 'word')
+    // The sounds a deaf viewer needs written, "(risas)", "(música)"; off for everyone else.
+    form.append('tag_audio_events', settings.sdh ? 'true' : 'false')
+    if (language) form.append('language_code', language)
+    // A list in multipart is the field repeated, once per term.
+    for (const term of terms) form.append('keyterms', term)
+
+    let res: Response
+    try {
+      res = await fetch(ENDPOINT, {
+        method: 'POST',
+        headers: { 'xi-api-key': key },
+        body: form,
+        signal: AbortSignal.timeout(SCRIBE_TIMEOUT),
+      })
+    } catch (err) {
+      if ((err as Error).name !== 'TimeoutError') throw err
+      return NextResponse.json(
+        { error: 'La transcripción ha tardado demasiado y se ha cancelado. No se ha cobrado nada: vuelve a intentarlo.' },
+        { status: 504 },
+      )
+    }
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      return NextResponse.json(
+        { error: err?.detail?.message ?? err?.detail ?? `HTTP ${res.status}` },
+        { status: res.status },
+      )
+    }
+
+    const data = await res.json()
+
+    try {
+      // Scribe interleaves spacing and audio-event entries with the words; only
+      // the words carry text worth showing — and, for SDH, the events. An event
+      // belongs to whoever was speaking, so it does not break their cue in two.
+      let voice: string | null = null
+      const words: TimedWord[] = (Array.isArray(data?.words) ? data.words : [])
+        .filter((w: { type?: string }) => w?.type === 'word' || (settings.sdh && w?.type === 'audio_event'))
+        .map((w: { type: string; text: string; start: number; end: number; speaker_id?: string }) => {
+          if (w.type === 'word') voice = w.speaker_id ?? null
+          return { text: w.text, start: w.start, end: w.end, speakerId: w.type === 'word' ? voice : voice ?? w.speaker_id ?? null }
+        })
+
+      // Respelled after the cues are cut, and reflowed where the text changed: the
+      // right spelling is rarely the same length as the wrong one.
+      const qc = qcFor(settings)
+      const respell = compileVariants(glossary)
+      // Each cue remembers what was written for it here, so the hand corrections
+      // that follow can be told apart — see lib/subtitles/corrections.ts.
+      const segments = cuesFromWords(words, qc, undefined, settings.sdh ? n => `(HABLANTE ${n})` : undefined).map(cue => {
+        const respelled = respell(cue.text)
+        const text = respelled === cue.text ? cue.text : reflowText(respelled, qc.maxChars, qc.maxLines)
+        return { ...cue, text, machine: text }
+      })
+
+      // Billed by audio duration, which Scribe does not report. The last word ends
+      // where the speech does, and silence at the tail is not worth charging for.
+      const seconds = Math.round(words.at(-1)?.end ?? 0)
+
+      // Charged here, against the upload, because this is the first moment anybody
+      // knows how long the material runs — and the last moment before it becomes
+      // subtitles that can be translated into any number of languages for free.
+      //
+      // ElevenLabs is already paid, so a failure here is logged, not raised: an
+      // error would send the customer to retry, and we would pay a second time.
+      try {
+        await billMedia(ctx.orgId, mediaId, seconds, holdId)
+        charged = true
+        await logUsage({
+          orgId: ctx.orgId,
+          userId: ctx.userId,
+          sequenceId,
+          kind: 'transcribe',
+          model: MODEL,
+          unitsIn: seconds,
+          // The surcharge is ours, not the customer's: their minutes are the audio's.
+          costUsd: costUsd(MODEL, { unitsIn: terms.length ? seconds * KEYTERM_SURCHARGE : seconds }),
+        })
+      } catch (err) {
+        console.error(`transcribe: ${seconds}s of media ${mediaId} for org ${ctx.orgId} not ${charged ? 'logged' : 'charged'}`, err)
+      }
+
+      return NextResponse.json({
+        segments,
+        language: data?.language_code ?? null,
+        text: respell(data?.text ?? ''),
+      })
+    } finally {
+      // Their copy goes once ours exists and is paid for — after the charge, so
+      // a slow DELETE cannot cost the job its billing. On our plan ElevenLabs
+      // keeps every transcript until told otherwise; the privacy policy says it does not.
+      await forgetTranscript(key, data?.transcription_id)
+    }
+  } finally {
+    // Whatever went wrong, nobody pays for a transcript they did not get.
+    // Best effort: a hold that cannot be deleted lapses on its own.
+    if (holdId && !charged) {
+      await releaseHold(ctx.orgId, holdId).catch(err => console.error(`transcribe: could not release hold ${holdId}`, err))
+    }
   }
-
-  const form = new FormData()
-  form.append('cloud_storage_url', readUrl)
-  form.append('model_id', MODEL)
-  // The point of this provider: without it, two people talking share a cue.
-  form.append('diarize', 'true')
-  form.append('timestamps_granularity', 'word')
-  // The sounds a deaf viewer needs written, "(risas)", "(música)"; off for everyone else.
-  form.append('tag_audio_events', settings.sdh ? 'true' : 'false')
-  if (language) form.append('language_code', language)
-  // A list in multipart is the field repeated, once per term.
-  for (const term of terms) form.append('keyterms', term)
-
-  const res = await fetch(ENDPOINT, {
-    method: 'POST',
-    headers: { 'xi-api-key': key },
-    body: form,
-  })
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    return NextResponse.json(
-      { error: err?.detail?.message ?? err?.detail ?? `HTTP ${res.status}` },
-      { status: res.status },
-    )
-  }
-
-  const data = await res.json()
-
-  // Their copy goes as soon as ours exists: on our plan ElevenLabs keeps every
-  // transcript until it is told otherwise, and the privacy policy says it does not.
-  await forgetTranscript(key, data?.transcription_id)
-
-  // Scribe interleaves spacing and audio-event entries with the words; only
-  // the words carry text worth showing — and, for SDH, the events. An event
-  // belongs to whoever was speaking, so it does not break their cue in two.
-  let voice: string | null = null
-  const words: TimedWord[] = (Array.isArray(data?.words) ? data.words : [])
-    .filter((w: { type?: string }) => w?.type === 'word' || (settings.sdh && w?.type === 'audio_event'))
-    .map((w: { type: string; text: string; start: number; end: number; speaker_id?: string }) => {
-      if (w.type === 'word') voice = w.speaker_id ?? null
-      return { text: w.text, start: w.start, end: w.end, speakerId: w.type === 'word' ? voice : voice ?? w.speaker_id ?? null }
-    })
-
-  // Respelled after the cues are cut, and reflowed where the text changed: the
-  // right spelling is rarely the same length as the wrong one.
-  const qc = qcFor(settings)
-  const respell = compileVariants(glossary)
-  // Each cue remembers what was written for it here, so the hand corrections
-  // that follow can be told apart — see lib/subtitles/corrections.ts.
-  const segments = cuesFromWords(words, qc, undefined, settings.sdh ? n => `(HABLANTE ${n})` : undefined).map(cue => {
-    const respelled = respell(cue.text)
-    const text = respelled === cue.text ? cue.text : reflowText(respelled, qc.maxChars, qc.maxLines)
-    return { ...cue, text, machine: text }
-  })
-
-  // Billed by audio duration, which Scribe does not report. The last word ends
-  // where the speech does, and silence at the tail is not worth charging for.
-  const seconds = Math.round(words.at(-1)?.end ?? 0)
-
-  // Charged here, against the upload, because this is the first moment anybody
-  // knows how long the material runs — and the last moment before it becomes
-  // subtitles that can be translated into any number of languages for free.
-  await billMedia(ctx.orgId, mediaId, seconds)
-
-  await logUsage({
-    orgId: ctx.orgId,
-    userId: ctx.userId,
-    sequenceId,
-    kind: 'transcribe',
-    model: MODEL,
-    unitsIn: seconds,
-    // The surcharge is ours, not the customer's: their minutes are the audio's.
-    costUsd: costUsd(MODEL, { unitsIn: terms.length ? seconds * KEYTERM_SURCHARGE : seconds }),
-  })
-
-  return NextResponse.json({
-    segments,
-    language: data?.language_code ?? null,
-    text: respell(data?.text ?? ''),
-  })
 }
 
 /**
@@ -199,6 +237,7 @@ async function forgetTranscript(key: string, id: unknown): Promise<void> {
   const res = await fetch(`${ENDPOINT}/transcripts/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     headers: { 'xi-api-key': key },
+    signal: AbortSignal.timeout(10_000),
   }).catch(err => {
     console.error(`transcribe: could not delete ElevenLabs transcript ${id}`, err)
     return null

@@ -241,11 +241,18 @@ export async function billMedia(
   orgId: string,
   mediaId: string,
   seconds: number,
+  holdId: string | null = null,
 ): Promise<number> {
   // The charge and its record in one statement: billed_material is what the
   // allowance is summed from, and it outlives the upload (see migration 0021).
+  // The hold holdMedia placed goes in the same statement, so the minutes are
+  // never counted twice nor, for a moment, not at all.
   const row = await queryOne<{ seconds: number }>(
-    `with charged as (
+    `with released as (
+       delete from billed_material
+        where org_id = $1 and id = $4 and held_until is not null
+     ),
+     charged as (
        update media
           set billed_seconds = $3,
               billed_at      = now()
@@ -255,9 +262,69 @@ export async function billMedia(
      insert into billed_material (org_id, media_id, seconds)
      select org_id, id, billed_seconds from charged where billed_seconds > 0
      returning seconds`,
-    [requireOrg(orgId), mediaId, Math.max(0, Math.ceil(seconds))],
+    [requireOrg(orgId), mediaId, Math.max(0, Math.ceil(seconds)), holdId],
   )
   return row?.seconds ?? 0
+}
+
+/** How long a hold counts: the transcription's maxDuration, and room to spare. */
+const HOLD_SECONDS = 600
+
+/**
+ * Put an upload's declared length against the allowance before the provider
+ * is paid.
+ *
+ * The allowance is checked before a transcription and charged after it, minutes
+ * later. Without this, ten jobs started at once with one minute left all pass
+ * the check, and we pay the provider for ten that the trial covered one of.
+ * Locked per organisation, so the count and the hold cannot interleave with
+ * another job's; `fits` is the allowance's own test, applied to the count as it
+ * stands once the lock is ours.
+ *
+ * shortcut: the declared length comes from the browser (see billMedia), so a
+ * crafted request can hold one second; the real charge still lands, and the
+ * spend cap bounds the rest. Upgrade if uploads ever get measured server-side.
+ *
+ * The hold's id, null when the upload is already paid for and nothing needs
+ * holding, false when the allowance had run out by the time the lock was ours.
+ */
+export async function holdMedia(
+  orgId: string,
+  mediaId: string,
+  seconds: number,
+  since: 'ever' | 'month',
+  fits: (usedSeconds: number) => boolean,
+): Promise<string | null | false> {
+  return transaction(async run => {
+    await run('select pg_advisory_xact_lock(hashtext($1))', [requireOrg(orgId)])
+    const [used] = await run<{ total: number }>(
+      `select coalesce(sum(seconds), 0)::int as total
+         from billed_material
+        where org_id = $1
+          and (held_until is null or held_until > now())
+          and ($2::boolean or billed_at >= date_trunc('month', now()))`,
+      [requireOrg(orgId), since === 'ever'],
+    )
+    if (!fits(used.total)) return false
+
+    const [hold] = await run<{ id: string }>(
+      `insert into billed_material (org_id, media_id, seconds, held_until)
+       select org_id, id, $3, now() + make_interval(secs => $4)
+         from media
+        where org_id = $1 and id = $2 and billed_at is null
+       returning id`,
+      [requireOrg(orgId), mediaId, Math.max(1, Math.ceil(seconds)), HOLD_SECONDS],
+    )
+    return hold?.id ?? null
+  })
+}
+
+/** Give back what holdMedia held, when the transcription did not happen. */
+export async function releaseHold(orgId: string, holdId: string): Promise<void> {
+  await query(
+    `delete from billed_material where org_id = $1 and id = $2 and held_until is not null`,
+    [requireOrg(orgId), holdId],
+  )
 }
 
 /**
@@ -349,7 +416,8 @@ export async function currentMonthMediaSeconds(orgId: string): Promise<number> {
   const row = await queryOne<{ total: string }>(
     `select coalesce(sum(seconds), 0) as total
        from billed_material
-      where org_id = $1 and billed_at >= date_trunc('month', now())`,
+      where org_id = $1 and billed_at >= date_trunc('month', now())
+        and (held_until is null or held_until > now())`,
     [requireOrg(orgId)],
   )
   return Number(row?.total ?? 0)
@@ -364,7 +432,8 @@ export async function currentMonthMediaSeconds(orgId: string): Promise<number> {
  */
 export async function trialMediaSeconds(orgId: string): Promise<number> {
   const row = await queryOne<{ total: string }>(
-    `select coalesce(sum(seconds), 0) as total from billed_material where org_id = $1`,
+    `select coalesce(sum(seconds), 0) as total from billed_material
+      where org_id = $1 and (held_until is null or held_until > now())`,
     [requireOrg(orgId)],
   )
   return Number(row?.total ?? 0)

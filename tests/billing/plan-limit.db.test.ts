@@ -6,6 +6,8 @@ import {
   billMedia,
   billSequence,
   currentMonthMediaSeconds,
+  holdMedia,
+  releaseHold,
   trialMediaSeconds,
 } from '../../lib/db/billing.ts'
 import { db, query, queryOne } from '../../lib/db/client.ts'
@@ -215,6 +217,76 @@ describe('the minutes a plan includes', { skip: !HAS_DB && 'DATABASE_URL not set
       assert.equal(await billMedia(other, theirs, 1_200), 1_200)
     } finally {
       await query('delete from "organization" where id = $1', [other])
+    }
+  })
+})
+
+describe('the minutes a transcription holds before it is paid for', { skip: !HAS_DB && 'DATABASE_URL not set' }, () => {
+  const trial = (used: number) => used < 1_800
+
+  it('lets one of two jobs started together take the last of the trial', async () => {
+    const solo = `test_org_${randomBytes(6).toString('hex')}`
+    await newOrg(solo)
+    try {
+      const [a, b] = [await newMedia(solo, 1_800), await newMedia(solo, 1_800)]
+      const holds = await Promise.all([
+        holdMedia(solo, a, 1_800, 'ever', trial),
+        holdMedia(solo, b, 1_800, 'ever', trial),
+      ])
+      // Without the lock both see nothing spent, and we pay for an hour the trial covered half of.
+      assert.equal(holds.filter(h => typeof h === 'string').length, 1)
+      assert.equal(holds.filter(h => h === false).length, 1)
+      assert.equal(await trialMediaSeconds(solo), 1_800)
+    } finally {
+      await query('delete from "organization" where id = $1', [solo])
+    }
+  })
+
+  it('swaps the hold for the real charge, and gives it back when the job fails', async () => {
+    const solo = `test_org_${randomBytes(6).toString('hex')}`
+    await newOrg(solo)
+    try {
+      const done = await newMedia(solo, 1_000)
+      const hold = await holdMedia(solo, done, 1_000, 'ever', trial)
+      assert.equal(typeof hold, 'string')
+      assert.equal(await billMedia(solo, done, 640, hold as string), 640)
+      assert.equal(await trialMediaSeconds(solo), 640, 'the real length, not the declared one, and not both')
+
+      const failed = await newMedia(solo, 500)
+      const lost = await holdMedia(solo, failed, 500, 'ever', trial)
+      assert.equal(await trialMediaSeconds(solo), 1_140)
+      await releaseHold(solo, lost as string)
+      assert.equal(await trialMediaSeconds(solo), 640)
+    } finally {
+      await query('delete from "organization" where id = $1', [solo])
+    }
+  })
+
+  it('stops counting a hold whose function died before it could let go', async () => {
+    const solo = `test_org_${randomBytes(6).toString('hex')}`
+    await newOrg(solo)
+    try {
+      const media = await newMedia(solo, 900)
+      const hold = await holdMedia(solo, media, 900, 'ever', trial)
+      await query(`update billed_material set held_until = now() - make_interval(secs => 1) where org_id = $1 and id = $2`, [solo, hold])
+      assert.equal(await trialMediaSeconds(solo), 0)
+      assert.equal(await currentMonthMediaSeconds(solo), 0)
+    } finally {
+      await query('delete from "organization" where id = $1', [solo])
+    }
+  })
+
+  it('holds nothing for an upload already paid for', async () => {
+    const solo = `test_org_${randomBytes(6).toString('hex')}`
+    await newOrg(solo)
+    try {
+      const media = await newMedia(solo, 300)
+      await billMedia(solo, media, 300)
+      // Transcribing it again costs no minutes, so it must not hold any either.
+      assert.equal(await holdMedia(solo, media, 300, 'ever', trial), null)
+      assert.equal(await trialMediaSeconds(solo), 300)
+    } finally {
+      await query('delete from "organization" where id = $1', [solo])
     }
   })
 })
