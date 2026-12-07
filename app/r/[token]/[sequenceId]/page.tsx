@@ -48,7 +48,7 @@ export default async function GuestReviewPage({ params, searchParams }: Props) {
     getSequence(link.org_id, sequenceId),
     getProject(link.org_id, link.project_id),
     listComments(link.org_id, sequenceId),
-    listVersions(link.org_id, sequenceId),
+    listVersions(link.org_id, sequenceId, { numberedOnly: true }),
     sequencePlayback(link.org_id, sequenceId),
     listSuggestions(link.org_id, sequenceId),
     touchGuest(link.org_id, guest.id),

@@ -551,10 +551,18 @@ export async function snapshotSequence(
   return transaction(run => recordVersion(run, orgId, sequenceId, { userId: createdBy }, note))
 }
 
+/**
+ * The history as the review lists it: the numbered versions first, one per
+ * round of feedback, then the autosaves the team can fall back on.
+ *
+ * `numberedOnly` for a client: a version is a round, and the autosaves of the
+ * team's work in between are not theirs to browse. Numbered ones are never
+ * cut off by the limit, however many autosaves pile up after them.
+ */
 export async function listVersions(
   orgId: string,
   sequenceId: string,
-  limit = 50,
+  { limit = 50, numberedOnly = false }: { limit?: number; numberedOnly?: boolean } = {},
 ): Promise<VersionSummary[]> {
   return query<VersionSummary>(
     `select v.id, v.org_id, v.sequence_id, v.version, v.note, v.milestone, v.created_by, v.guest_id, v.created_at,
@@ -563,11 +571,12 @@ export async function listVersions(
        left join "user" u on u."id" = v.created_by
        left join review_guests g on g.id = v.guest_id and g.org_id = v.org_id
       where v.org_id = $1 and v.sequence_id = $2
+        and ($4::boolean is false or v.milestone is not null)
       -- created_at is the transaction's clock: «Aplicar feedback» writes v01 and
       -- v02 in one, and only the sequence's counter tells them apart.
-      order by v.created_at desc, v.version desc nulls last
+      order by v.milestone is null, v.created_at desc, v.version desc nulls last
       limit $3`,
-    [requireOrg(orgId), sequenceId, limit],
+    [requireOrg(orgId), sequenceId, limit, numberedOnly],
   )
 }
 

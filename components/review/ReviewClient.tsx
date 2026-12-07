@@ -288,6 +288,11 @@ export default function ReviewClient(props: ReviewProps) {
 
   // ── History ────────────────────────────────────────────────────────────────
   const [historyOpen, setHistoryOpen] = useState(false)
+  // A version is a round of feedback (v01, v02…). The autosaves in between are
+  // the team's safety net, folded away; a client is never sent them.
+  const numbered = versions.filter(v => v.milestone !== null)
+  const autosaves = versions.filter(v => v.milestone === null)
+  const [autosavesOpen, setAutosavesOpen] = useState(false)
   const [picked, setPicked] = useState<{ summary: VersionSummary; cues: Cues } | null>(null)
   const [loadingVersion, setLoadingVersion] = useState<string | null>(null)
 
@@ -298,6 +303,24 @@ export default function ReviewClient(props: ReviewProps) {
     if (!r.ok) { setError(r.error); return }
     setPicked({ summary: v, cues: readCues(r.json.version.data) })
   }
+
+  const versionRow = (v: VersionSummary) => (
+    <button
+      key={v.id}
+      className={`row ${s.version}`}
+      aria-pressed={picked?.summary.id === v.id}
+      onClick={() => void pick(v)}
+    >
+      <span className={s.vn}>{vLabel(v) ?? '·'}</span>
+      <span className={s.vAuthor}>
+        {v.author_name ?? 'Alguien'}
+        {v.guest_id && <span className="muted"> · cliente</span>}
+      </span>
+      {loadingVersion === v.id && <span className="spinner" />}
+      <span className={`muted ${s.vWhen}`} suppressHydrationWarning>{when(v.created_at)}</span>
+      {v.note && <span className={`muted ${s.vNote}`}>{v.note}</span>}
+    </button>
+  )
 
   async function refreshVersions() {
     const r = await api<{ versions?: VersionSummary[] }>(`/api/sequences/${sequence.id}/versions`, { headers: authHeaders })
@@ -346,7 +369,7 @@ export default function ReviewClient(props: ReviewProps) {
   const [feedbackOpen, setFeedbackOpen] = useState(!proposing && props.suggestions.length > 0)
   const [applying, setApplying] = useState(false)
   const proposedOn = useMemo(() => new Map(suggestions.map(p => [cellKey(p.cue_index, p.lang), p])), [suggestions])
-  const lastMilestone = versions.find(v => v.milestone !== null)
+  const lastMilestone = numbered[0]
   const nextLabel = vLabel({ milestone: Math.max(lastMilestone?.milestone ?? 0, 1) + 1 })
 
   async function discard(p: SuggestionRow) {
@@ -397,7 +420,8 @@ export default function ReviewClient(props: ReviewProps) {
         </nav>
         {lastMilestone && (
           <span className="kbd" title={lastMilestone.note ?? undefined}>
-            {vLabel(lastMilestone)}{versions[0]?.id === lastMilestone.id ? '' : ' · con cambios'}
+            {/* By the sequence's counter, not by the list: a client's list has no autosaves to tell */}
+            {vLabel(lastMilestone)}{lastMilestone.version === null || lastMilestone.version === version ? '' : ' · con cambios'}
           </span>
         )}
         <span className={s.state} data-dirty={unsaved > 0 || undefined}>{status}</span>
@@ -412,7 +436,7 @@ export default function ReviewClient(props: ReviewProps) {
             aria-pressed={historyOpen}
             onClick={() => { setHistoryOpen(o => !o); setFeedbackOpen(false); if (!historyOpen) void refreshVersions() }}
           >
-            Versiones{versions.length ? ` · ${versions.length}` : ''}
+            Versiones{numbered.length ? ` · ${numbered.length}` : ''}
           </button>
           <span className={s.who}>{self.name}</span>
         </div>
@@ -639,26 +663,22 @@ export default function ReviewClient(props: ReviewProps) {
               <button className="btn btn-quiet btn-icon" onClick={() => setHistoryOpen(false)} aria-label="Cerrar las versiones">×</button>
             </div>
             <div className={s.versions} data-split={picked ? '' : undefined}>
-              {versions.length === 0 && (
-                <p className={`muted ${s.historyNote}`}>Todavía no hay versiones: el primer guardado crea una.</p>
+              {numbered.length === 0 && (
+                <p className={`muted ${s.historyNote}`}>Todavía no hay versiones: cada ronda de feedback aplicada crea una.</p>
               )}
-              {versions.map(v => (
-                <button
-                  key={v.id}
-                  className={`row ${s.version}`}
-                  aria-pressed={picked?.summary.id === v.id}
-                  onClick={() => void pick(v)}
-                >
-                  <span className={s.vn}>{vLabel(v) ?? '·'}</span>
-                  <span className={s.vAuthor}>
-                    {v.author_name ?? 'Alguien'}
-                    {v.guest_id && <span className="muted"> · cliente</span>}
-                  </span>
-                  {loadingVersion === v.id && <span className="spinner" />}
-                  <span className={`muted ${s.vWhen}`} suppressHydrationWarning>{when(v.created_at)}</span>
-                  {v.note && <span className={`muted ${s.vNote}`}>{v.note}</span>}
-                </button>
-              ))}
+              {numbered.map(versionRow)}
+              {autosaves.length > 0 && (
+                <>
+                  <button
+                    className={`btn btn-quiet ${s.autosaves}`}
+                    aria-expanded={autosavesOpen}
+                    onClick={() => setAutosavesOpen(o => !o)}
+                  >
+                    {autosavesOpen ? '▾' : '▸'} Guardados automáticos · {autosaves.length}
+                  </button>
+                  {autosavesOpen && autosaves.map(versionRow)}
+                </>
+              )}
             </div>
             {picked && (
               <div className={s.diff}>

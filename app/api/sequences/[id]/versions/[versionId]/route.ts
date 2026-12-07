@@ -25,7 +25,10 @@ export async function GET(req: NextRequest, { params }: Params) {
   }
 
   const version = await getVersion(actor.orgId, id, versionId)
-  if (!version) return NextResponse.json({ error: 'Version not found' }, { status: 404 })
+  // An autosave is the team's: to a client it does not exist, as the list says.
+  if (!version || (actor.kind === 'guest' && version.milestone === null)) {
+    return NextResponse.json({ error: 'Version not found' }, { status: 404 })
+  }
 
   return NextResponse.json({ version })
 }

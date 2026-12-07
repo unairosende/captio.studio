@@ -122,9 +122,13 @@ describe('client feedback against a live database', { skip: !HAS_DB && 'DATABASE
 
     // A save by the same person straight after is a version of its own, not more of v02.
     await updateSequence(orgA, sequence.id, { data: { ...(first?.sequence.data as object), note: 'x' } }, { createdBy: user })
+    // Listed numbered first, then the autosaves.
     const after = await listVersions(orgA, sequence.id)
-    assert.equal(after[0].milestone, null)
-    assert.equal(after[1].milestone, 2)
+    assert.deepEqual(after.slice(0, 2).map(v => v.milestone), [2, 1])
+    const saved = after.find(v => v.milestone === null)
+    assert.ok((saved?.version ?? 0) > (after[0].version ?? 0), 'the save is an autosave of its own, after v02')
+    // A client is sent the rounds only.
+    assert.deepEqual((await listVersions(orgA, sequence.id, { numberedOnly: true })).map(v => v.milestone), [2, 1])
 
     await proposeEdits(orgA, sequence.id, ana.id, [{ lang: 'Spanish', index: 3, text: 'TRES' }])
     const second = await applyFeedback(orgA, sequence.id, user)

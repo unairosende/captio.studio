@@ -164,6 +164,8 @@
 .versions { flex: 1; overflow-y: auto; padding: var(--sp-1); }
 .versions[data-split] { flex: 0 0 auto; max-height: 40%; }
 .historyNote { margin: 0; padding: var(--sp-3); }
+/* Los guardados automáticos, plegados bajo las versiones: del equipo, por si hay que volver atrás. */
+.autosaves { width: 100%; justify-content: flex-start; margin-top: var(--sp-2); color: var(--ink-3); }
 .version { flex-wrap: wrap; width: 100%; border: 0; background: none; text-align: left; font: inherit; cursor: pointer; }
 .version:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .version[aria-pressed="true"] { background: var(--select); }

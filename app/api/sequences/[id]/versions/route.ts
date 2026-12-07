@@ -27,6 +27,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     return authErrorResponse(err)
   }
 
-  const versions = await listVersions(actor.orgId, id)
+  // A client sees the rounds (v01, v02…), never the team's autosaves.
+  const versions = await listVersions(actor.orgId, id, { numberedOnly: actor.kind === 'guest' })
   return NextResponse.json({ versions })
 }
