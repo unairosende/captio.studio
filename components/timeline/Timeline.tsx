@@ -17,7 +17,7 @@ import { uploadMedia } from '@/components/editor/useJobs'
 import Caption from '@/components/video/Caption'
 import { decodeAudio, mediaType } from '@/lib/audio/decode'
 import { packPeaks, peakBetween } from '@/lib/audio/peaks'
-import { DEFAULT_FPS, cueAt, qcTrack, srtToSec } from '@/lib/subtitles'
+import { DEFAULT_FPS, cueAt, srtToSec } from '@/lib/subtitles'
 import { type Grab, hitTest, moveEdge, moveWhole } from '@/lib/timeline/drag'
 import { publishLoad, publishPlayhead, publishSeek } from '@/lib/timeline/playhead'
 import { clockLabel, rulerLabel, tickEvery } from '@/lib/timeline/ruler'
@@ -29,7 +29,7 @@ import {
 } from '@/lib/timeline/transport'
 import { anchoredStart, clampZoom, scrollToShow, visibleWindow, wheelZoom } from '@/lib/timeline/view'
 import { MAX_UPLOAD_BYTES } from '@/lib/upload'
-import { useSubtitleStore } from '@/store/useSubtitleStore'
+import { qualityOf, useSubtitleStore } from '@/store/useSubtitleStore'
 import type { Playback } from '@/types/media'
 import type { Subtitle } from '@/types/subtitle'
 
@@ -308,7 +308,7 @@ function Track({ playback, screen, keeping, onLoad }: {
   keeping: Keeping | null
   onLoad: (file: File, loaded: Playback) => void
 }) {
-  const { subtitles, translations, activeTab, retimeSubtitle, pushUndo, setPlayback, selected, select } =
+  const { subtitles, translations, activeTab, retimeSubtitle, pushUndo, setPlayback, selected, select, settings, glossary, client, org } =
     useSubtitleStore()
 
   const { height, folded } = parseLayout(useSyncExternalStore(subscribeLayout, readLayout, () => ''))
@@ -362,7 +362,12 @@ function Track({ playback, screen, keeping, onLoad }: {
   // sixty times a second while playing, and re-running the quality checks over
   // a feature-length track inside that loop is how the playhead starts to
   // stutter on exactly the files where it matters.
-  const quality = useMemo(() => qcTrack(cues), [cues])
+  // Held to what the table holds it to (qualityOf), or a cue the table calls
+  // fine would show amber on the wave, or the other way round.
+  const quality = useMemo(
+    () => qualityOf({ settings, glossary, client, org }, cues, cues === subtitles),
+    [cues, subtitles, settings, glossary, client, org],
+  )
   const spans = useMemo(() => cues.map(c => [srtToSec(c.start), srtToSec(c.end)] as const), [cues])
 
   // Held as an index and looked up here, so a line being retyped changes under

@@ -11,7 +11,7 @@ import type { GlossaryEntry, ReviewNote } from '../lib/ai/prompt.ts'
 import type { AnchorEdit, AnchorOp, ProjectComment } from '../types/comment.ts'
 import type { Playback } from '../types/media.ts'
 import { deleteAnchors, splitAnchors } from '../types/comment.ts'
-import { DEFAULT_SETTINGS, deleteCue, mergeGlossaries, splitCue, type SequenceSettings } from '../lib/subtitles/index.ts'
+import { DEFAULT_SETTINGS, deleteCue, mergeGlossaries, qcFor, qcTrack, splitCue, type SequenceSettings } from '../lib/subtitles/index.ts'
 
 /**
  * Deep enough to cover a session's worth of second thoughts, shallow enough
@@ -686,6 +686,17 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
 /** The project's terms, its client's and the organisation's: what every check and every request obeys. */
 export const termsInForce = (s: Pick<AppState, 'glossary' | 'client' | 'org'>): GlossaryEntry[] =>
   mergeGlossaries(s.glossary, s.client?.glossary, s.org?.glossary)
+
+/**
+ * The checks one track is held to: the sequence's own limits, and the glossary
+ * for a translation only. One place, so the table and the waveform colour the
+ * same cue the same way.
+ */
+export const qualityOf = (
+  s: Pick<AppState, 'settings' | 'glossary' | 'client' | 'org'>,
+  track: Subtitle[],
+  isSource: boolean,
+) => qcTrack(track, qcFor(s.settings), isSource ? [] : termsInForce(s))
 
 /** Whether another sequence has been opened since `epoch` was read: a job's answer is then not for this one. */
 export const reopened = (epoch: number): boolean => useSubtitleStore.getState().epoch !== epoch

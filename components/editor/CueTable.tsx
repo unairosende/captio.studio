@@ -4,9 +4,9 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 
 import CommentsPanel from '@/components/comments/CommentsPanel'
 import { shortLang } from '@/lib/lang'
-import { cueCps, nameFixed, qcFor, qcTrack, srtToSec, type Substitution } from '@/lib/subtitles'
+import { cueCps, nameFixed, qcFor, srtToSec, type Substitution } from '@/lib/subtitles'
 import { playheadSeconds, seekTo } from '@/lib/timeline/playhead'
-import { termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
+import { qualityOf, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 import type { Subtitle } from '@/types/subtitle'
 
 import s from './editor.module.css'
@@ -80,12 +80,12 @@ export default function CueTable({ userId, filter, onFilter, onImport, viewer, o
      long cue at export, and a table that showed the split would number its
      rows differently from the ones being edited. */
   const qcByLang = useMemo(() => {
-    const terms = termsInForce({ glossary, client, org })
-    const m = new Map<Col, ReturnType<typeof qcTrack>>()
-    m.set('source', qcTrack(subtitles, qc, []))
-    for (const l of Object.keys(translations)) m.set(l, qcTrack(translations[l] ?? [], qc, terms))
+    const held = { settings, glossary, client, org }
+    const m = new Map<Col, ReturnType<typeof qualityOf>>()
+    m.set('source', qualityOf(held, subtitles, true))
+    for (const l of Object.keys(translations)) m.set(l, qualityOf(held, translations[l] ?? [], false))
     return m
-  }, [subtitles, translations, qc, glossary, client, org])
+  }, [subtitles, translations, settings, glossary, client, org])
   // Looked up once per cell: a search through the track instead made a long one quadratic on every keystroke.
   const byLang = useMemo(
     () => new Map(Object.keys(translations).map(l => [l, new Map((translations[l] ?? []).map(c => [c.index, c]))])),
