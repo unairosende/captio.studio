@@ -114,7 +114,13 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
    * conflicts keeps you here, where the header says why.
    */
   async function leave(href: string) {
-    if (useSubtitleStore.getState().dirty) {
+    const st = useSubtitleStore.getState()
+    if (st.dirty && (!st.subtitles.length || !st.projectId)) {
+      // Nothing a save would take — an emptied editor, or work opened outside
+      // any project — so waiting for one would keep you here for good. The
+      // saved sequence keeps what it had.
+      if (!confirm('¿Salir sin guardar? La secuencia guardada se queda como estaba.')) return
+    } else if (st.dirty) {
       await save.save()
       if (useSubtitleStore.getState().dirty) return
     }
