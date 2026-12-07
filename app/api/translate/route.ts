@@ -111,6 +111,27 @@ const MAX_OUTPUT_TOKENS = 16_000
  */
 const GROQ_MAX_OUTPUT_TOKENS = 4_000
 
+/**
+ * The longest wait for Groq's minute to refill before giving up on it.
+ *
+ * At 8,000 tokens a minute and about 5,000 asked per batch, the second batch
+ * in a row overruns the budget by a few seconds — and Groq says how many. That
+ * is what happened on 2026-12-07 while Gemini was refusing with "high demand":
+ * the fallback served one batch and refused the next with "try again in
+ * 2.4525s", and the whole translation failed over two and a half seconds.
+ * Longer than this would not fit under the proxy (see GEMINI_TIMEOUT_MS) with
+ * the retry still to make.
+ */
+const GROQ_MAX_WAIT_S = 10
+
+/** Seconds Groq asks for before the next request, or NaN. Its header, else its message, which is what was seen. */
+function groqWait(res: Response, message: string): number {
+  const header = Number(res.headers.get('retry-after') ?? NaN)
+  if (header > 0) return header
+  const m = /try again in (?:(\d+)m)?([\d.]+)s/.exec(message)
+  return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : NaN
+}
+
 /** How many cues one request may carry. Enough for a batch, far short of a film. */
 const MAX_CUES = 60
 /** Nobody writes a subtitle this long. A larger value is somebody probing. */
@@ -158,7 +179,7 @@ async function callGemini(prompt: string): Promise<ProviderResult> {
   }
 }
 
-async function callGroq(prompt: string): Promise<ProviderResult> {
+async function callGroq(prompt: string, retried = false): Promise<ProviderResult> {
   const key = process.env.GROQ_API_KEY
   if (!key) throw new Error('Groq is not configured')
 
@@ -174,7 +195,17 @@ async function callGroq(prompt: string): Promise<ProviderResult> {
     signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
   })
   const data = await res.json()
-  if (!res.ok || data.error) throw new Error(data?.error?.message ?? `HTTP ${res.status}`)
+  if (!res.ok || data.error) {
+    const message: string = data?.error?.message ?? `HTTP ${res.status}`
+    // Once: a second refusal means the minute is not refilling, and waiting again would outlast the proxy.
+    const wait = res.status === 429 && !retried ? groqWait(res, message) : NaN
+    if (wait <= GROQ_MAX_WAIT_S) {
+      console.warn(`groq over its per-minute budget, retrying in ${wait}s`)
+      await new Promise(r => setTimeout(r, wait * 1000))
+      return callGroq(prompt, true)
+    }
+    throw new Error(message)
+  }
   return {
     text: data?.choices?.[0]?.message?.content ?? '',
     tokensIn: data?.usage?.prompt_tokens ?? 0,
@@ -509,7 +540,13 @@ export async function POST(req: NextRequest) {
       // The caller can retry this one; it is the model misbehaving, not the request.
       return NextResponse.json({ error: err.message }, { status: 502 })
     }
-    const message = err instanceof Error ? err.message : 'Unknown error'
-    return NextResponse.json({ error: message }, { status: 500 })
+    // A provider that would not answer, or our own failure. Its words went
+    // straight to the editor before — in English, naming the fallback the
+    // interface never shows and its account id — so they stay in the log.
+    console.error('translate failed:', err)
+    return NextResponse.json(
+      { error: 'El servicio de traducción no responde ahora mismo. Espera un minuto y vuelve a intentarlo.' },
+      { status: 503 },
+    )
   }
 }
