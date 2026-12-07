@@ -199,6 +199,47 @@ export async function applyAnchorOps(
   }
 }
 
+/**
+ * Move comment and proposal anchors to where their cue went, by its start time.
+ *
+ * For a write that changes how many cues there are without saying how — a
+ * restored version, or «Sobrescribir» over somebody else's split: the numbers
+ * moved and no anchor op says by how much. A cue keeps its start time through
+ * being renumbered, so an anchor follows the cue that now starts where its own
+ * did. One whose cue is gone, or starts somewhere else now, stays where it was.
+ * One statement per table, so two anchors trading places cannot collide.
+ */
+export async function remapAnchorsByTiming(
+  orgId: string,
+  sequenceId: string,
+  before: { index: number; start: string }[],
+  after: { index: number; start: string }[],
+  run: Run = query,
+): Promise<void> {
+  const now = new Map<string, number>()
+  for (const c of after) if (!now.has(c.start)) now.set(c.start, c.index)
+  const from: number[] = []
+  const to: number[] = []
+  for (const c of before) {
+    const n = now.get(c.start)
+    if (n !== undefined && n !== c.index) { from.push(c.index); to.push(n) }
+  }
+  if (!from.length) return
+  const params = [requireOrg(orgId), sequenceId, from, to]
+  await run(
+    `update comments c set cue_index = m.to_index
+       from unnest($3::int[], $4::int[]) as m(from_index, to_index)
+      where c.org_id = $1 and c.sequence_id = $2 and c.cue_index = m.from_index`,
+    params,
+  )
+  await run(
+    `update review_suggestions s set cue_index = m.to_index
+       from unnest($3::int[], $4::int[]) as m(from_index, to_index)
+      where s.org_id = $1 and s.sequence_id = $2 and s.cue_index = m.from_index`,
+    params,
+  )
+}
+
 /** Reject anything that is not a shift the editor could have produced. */
 export function parseAnchorOps(value: unknown): AnchorOp[] {
   if (!Array.isArray(value)) return []

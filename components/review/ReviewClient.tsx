@@ -330,6 +330,8 @@ export default function ReviewClient(props: ReviewProps) {
     if (!confirm(`¿Dejar toda la secuencia como ${name ? `en la ${name}` : `estaba el ${when(picked.summary.created_at)}`}? Se guarda como una versión nueva.`)) return
     const r = await send(`/api/sequences/${sequence.id}`, {
       data: picked.cues,
+      // The cues come back; the settings and the portal link stay as they are now.
+      restore: true,
       version,
       note: name ? `Restaurada la ${name}` : `Restaurada la versión del ${when(picked.summary.created_at)}`,
     }, 'PATCH', authHeaders)

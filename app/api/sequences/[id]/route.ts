@@ -72,6 +72,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         // Signs the version this save records, so the history says who.
         createdBy: ctx.userId,
         note: typeof body?.note === 'string' ? body.note.trim().slice(0, 200) || null : null,
+        restore: body?.restore === true,
       },
     )
 

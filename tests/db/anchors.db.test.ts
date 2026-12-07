@@ -204,5 +204,21 @@ describe(
       assert.deepEqual(after[0].data, {})
       assert.equal(after[0].version, p.version)
     })
+
+    it('moves the notes back with their cues when a version from before a split is restored', async () => {
+      const p = await sequenceWithNotes(orgA, [2, 3])
+      const cue = (index: number, start: string) => ({ index, start, end: start.replace(',000', ',500'), text: `c${index}` })
+      const unsplit = [cue(1, '00:00:01,000'), cue(2, '00:00:02,000'), cue(3, '00:00:03,000')]
+      await updateSequence(orgA, p.id, { data: { subtitles: unsplit } }, { createdBy: 'user_a' })
+
+      // Cue 1 split in two: the notes on 2 and 3 move to 3 and 4.
+      const split = [cue(1, '00:00:01,000'), cue(2, '00:00:01,500'), cue(3, '00:00:02,000'), cue(4, '00:00:03,000')]
+      await updateSequence(orgA, p.id, { data: { subtitles: split } }, { createdBy: 'user_a', anchorOps: [{ fromIndex: 2, delta: 1 }] })
+      assert.deepEqual(await anchors(orgA, p.id), ['n2@3', 'n3@4'])
+
+      // The old track comes back with no anchor ops: the notes follow their cue by its start.
+      await updateSequence(orgA, p.id, { data: { subtitles: unsplit } }, { createdBy: 'user_b', restore: true })
+      assert.deepEqual(await anchors(orgA, p.id), ['n2@2', 'n3@3'])
+    })
   },
 )

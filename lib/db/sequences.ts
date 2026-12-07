@@ -1,6 +1,7 @@
 import { applyTextEdits, readCues, type TextEdit } from '../subtitles/data.ts'
 import { isUuid, query, queryOne, requireOrg, transaction } from './client.ts'
-import { applyAnchorOps, type AnchorOp } from './comments.ts'
+import { applyAnchorOps, remapAnchorsByTiming, type AnchorOp } from './comments.ts'
+import type { Subtitle } from '../subtitles/types.ts'
 
 /**
  * One subtitle track: cues, their translations, and the timings they share.
@@ -232,6 +233,12 @@ export async function updateSequence(
     guestId?: string | null
     /** What this save was, in the saver's words: "round 2 corrections". */
     note?: string | null
+    /**
+     * A version being restored: always a version of its own, never folded into
+     * the restorer's last ten minutes — that would overwrite the work just
+     * before it, which the restore was meant to sit on top of, not erase.
+     */
+    restore?: boolean
   } = {},
 ): Promise<SequenceRow | null> {
   const write = async (run: typeof query): Promise<SequenceRow | null> => {
@@ -247,7 +254,13 @@ export async function updateSequence(
     if (patch.sourceLang !== undefined) push('source_lang', patch.sourceLang)
     if (patch.targetLangs !== undefined) push('target_langs', patch.targetLangs)
     if (patch.fps !== undefined) push('fps', patch.fps)
-    if (patch.data !== undefined) push('data', JSON.stringify(patch.data))
+    if (patch.data !== undefined && opts.restore) {
+      // A restore brings back the cues and keeps the rest of what the sequence
+      // has now — its settings, the portal video it was opened from — which a
+      // version from before they were set would otherwise wipe.
+      params.push(JSON.stringify(readCues(patch.data)))
+      sets.push(`data = coalesce(data, '{}'::jsonb) || $${params.length}::jsonb`)
+    } else if (patch.data !== undefined) push('data', JSON.stringify(patch.data))
 
     if (patch.projectId !== undefined) {
       // Resolved through a scoped SELECT for the same reason as in
@@ -301,10 +314,32 @@ export async function updateSequence(
   // The version is recorded in the same transaction for the same reason: a
   // history that can miss the save it describes is not a history.
   return transaction(async run => {
+    // A write that changes how many cues there are and carries no anchor ops
+    // (a restored version, «Sobrescribir») renumbered them without saying how;
+    // the anchors then follow their cue by timing. Counted first, so the whole
+    // track is only read back when it is needed.
+    let before: Subtitle[] | null = null
+    if (patch.data !== undefined && !opts.anchorOps?.length) {
+      const [row] = await run<{ n: number }>(
+        `select case when jsonb_typeof(data->'subtitles') = $3
+                     then jsonb_array_length(data->'subtitles') else 0 end as n
+           from sequences where org_id = $1 and id = $2 for update`,
+        [requireOrg(orgId), id, 'array'],
+      )
+      if (row && row.n !== readCues(patch.data).subtitles.length) {
+        const [old] = await run<{ subtitles: unknown }>(
+          `select data->'subtitles' as subtitles from sequences where org_id = $1 and id = $2`,
+          [requireOrg(orgId), id],
+        )
+        before = readCues({ subtitles: old?.subtitles }).subtitles
+      }
+    }
+
     const sequence = await write(run)
     if (sequence && opts.anchorOps?.length) await applyAnchorOps(orgId, id, opts.anchorOps, run)
+    if (sequence && before) await remapAnchorsByTiming(orgId, id, before, readCues(patch.data).subtitles, run)
     if (sequence && patch.data !== undefined) {
-      await recordVersion(run, orgId, id, { userId: opts.createdBy, guestId: opts.guestId }, opts.note)
+      await recordVersion(run, orgId, id, { userId: opts.createdBy, guestId: opts.guestId }, opts.note, opts.restore)
     }
     return sequence
   })
@@ -422,6 +457,7 @@ async function recordVersion(
   sequenceId: string,
   by: Saver,
   note?: string | null,
+  restore = false,
 ): Promise<VersionRow | null> {
   const userId = by.userId ?? null
   const guestId = by.guestId ?? null
@@ -441,6 +477,7 @@ async function recordVersion(
   // after it is the next thing, not more of v02.
   const latest = recent[0]
   const sameSaver =
+    !restore &&
     latest !== undefined &&
     latest.milestone === null &&
     (userId !== null

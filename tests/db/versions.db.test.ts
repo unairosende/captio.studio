@@ -135,4 +135,31 @@ describe('versions against a live database', { skip: !HAS_DB && 'DATABASE_URL no
     )
     assert.equal((await listVersions(org, s.id)).length, 0, 'a save that did not happen has no version')
   })
+
+  it('restores the cues and keeps the settings and the portal link the sequence has now', async () => {
+    const s = await sequence()
+    const settings = { maxChars: 32, portal: { project: 'p', file: 'f', name: 'Spot' } }
+    const cue = { index: 1, start: '00:00:01,000', end: '00:00:02,000', text: 'b' }
+    await updateSequence(org, s.id, { data: { subtitles: [cue], translations: {}, settings } }, { createdBy: 'user_a' })
+
+    // A version from before the settings existed holds only cues.
+    const restored = await updateSequence(org, s.id, { data: { subtitles: [{ ...cue, text: 'a' }], translations: {} } }, {
+      createdBy: 'user_b', restore: true,
+    })
+    const data = restored?.data as { subtitles: { text: string }[]; settings?: unknown }
+    assert.equal(data.subtitles[0].text, 'a')
+    assert.deepEqual(data.settings, settings)
+  })
+
+  it('keeps a restore apart from the saves the restorer made just before it', async () => {
+    const s = await sequence()
+    const at = (text: string) => ({ subtitles: [{ index: 1, start: '00:00:01,000', end: '00:00:02,000', text }] })
+    await updateSequence(org, s.id, { data: at('thirty edits') }, { createdBy: 'user_a' })
+    await updateSequence(org, s.id, { data: at('a') }, { createdBy: 'user_a', note: 'Restaurada la v01', restore: true })
+
+    const versions = await listVersions(org, s.id)
+    assert.equal(versions.length, 2, 'the restore is one more version, not the burst rewritten')
+    const before = await getVersion(org, s.id, versions[1].id)
+    assert.equal((before?.data as ReturnType<typeof at>).subtitles[0].text, 'thirty edits')
+  })
 })
