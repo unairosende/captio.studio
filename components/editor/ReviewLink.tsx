@@ -10,7 +10,7 @@ import { useSubtitleStore } from '@/store/useSubtitleStore'
 import s from './editor.module.css'
 
 /**
- * «Enlace de revisión», in Entregar: a link that opens this sequence and no
+ * «Enlace de revisión», in Enviar: a link that opens this sequence and no
  * other, for a client outside Keweke's portal — the portal's clients get the
  * same link through «Enviar al portal». The one the sequence already has comes
  * back while it has time left, so the client keeps one address.

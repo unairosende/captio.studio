@@ -15,11 +15,11 @@ import LangPicker from './LangPicker'
 import ReviewLink from './ReviewLink'
 import SendToPortal from './SendToPortal'
 import {
-  CommentIcon, DeliverIcon, FileIcon, MicIcon, PanelLeftIcon, PropsIcon, ReviewIcon, TranslateIcon,
+  CommentIcon, DeliverIcon, FileIcon, MicIcon, PanelLeftIcon, PropsIcon, ReviewIcon, SendIcon, TranslateIcon,
 } from './icons'
 import { ANY_FILE, NO_CUES_PASTED, useExport, useImport, useTranscribe, useTranslate } from './useJobs'
 
-export type Step = 'import' | 'transcribe' | 'translate' | 'deliver'
+export type Step = 'import' | 'transcribe' | 'translate' | 'deliver' | 'send'
 /** What is not a step, because it never ends. Its controls are Panel.tsx. */
 export type Section = 'review' | 'props' | 'comments'
 /** Whatever fills the sidebar. */
@@ -31,6 +31,9 @@ const STEPS: { id: Step; name: string; icon: ReactNode }[] = [
   { id: 'translate', name: 'Traducir', icon: <TranslateIcon /> },
   { id: 'deliver', name: 'Entregar', icon: <DeliverIcon /> },
 ]
+
+/** The last step, at the foot of the rail on its own: what leaves for the client. */
+const SEND: { id: Step; name: string; icon: ReactNode } = { id: 'send', name: 'Enviar', icon: <SendIcon /> }
 
 export const SECTIONS: { id: Section; name: string; icon: ReactNode }[] = [
   { id: 'review', name: 'Revisar', icon: <ReviewIcon /> },
@@ -64,7 +67,8 @@ export function Sidebar({ name, onFold, children }: { name: string; onFold: () =
 /**
  * The work, as icons down a rail: import, transcribe, translate, deliver —
  * then, under a rule, what is not a step because it never ends: review,
- * properties, comments. The name shows on hover; pressing one fills
+ * properties, comments — and at the foot, apart, the last step: send it to
+ * the client. The name shows on hover; pressing one fills
  * the sidebar next to it, and the sidebar stays until it is folded, so a job
  * launched from it can be watched from it.
  *
@@ -97,7 +101,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
 
   const targetLang = tgtLang
   const meter = allowanceOf(entitlement)
-  const step = STEPS.find(st => st.id === open)
+  const step = [...STEPS, SEND].find(st => st.id === open)
   // What Transcribir sends is what the viewer plays. Choosing a file here
   // presses the wave's own load button, so media has one way in.
   const media = playback?.file
@@ -125,6 +129,8 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
         {STEPS.map(railBtn)}
         <hr className={s.railSep} />
         {SECTIONS.map(railBtn)}
+        <hr className={`${s.railSep} ${s.railFoot}`} />
+        {railBtn(SEND)}
       </nav>
 
       {step && (
@@ -259,6 +265,12 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
                   </button>
                   <div className={`${s.hint} ${s.follows}`}>En párrafos, con el tiempo de cada uno: la pestaña en pantalla, para leerla.</div>
                 </div>
+              </>
+            )}
+
+            {/* 05 · Enviar */}
+            {open === 'send' && (
+              <>
                 <ReviewLink />
                 <SendToPortal />
               </>
@@ -280,6 +292,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
         {open !== 'translate' && <button data-cmd="Elegir el idioma de destino" onClick={() => onOpen('translate')} />}
         {open !== 'deliver' && hasSubs && <button data-cmd="Exportar la pestaña en pantalla" data-cmd-hint={exportFmt.toUpperCase()} onClick={() => exporter.tab(exportFmt)} />}
         {open !== 'deliver' && langs.length > 0 && <button data-cmd="Exportar todos los idiomas en una hoja" data-cmd-hint={allFmt.toUpperCase()} onClick={() => exporter.all(allFmt)} />}
+        {open !== 'send' && <button data-cmd="Enviar al cliente" data-cmd-hint="Enlace de revisión · portal" onClick={() => onOpen('send')} />}
         {open !== 'deliver' && hasSubs && <button data-cmd="Exportar la transcripción" data-cmd-hint={transcriptFmt.toUpperCase()} onClick={() => exporter.transcript(transcriptFmt)} />}
         {open ? <button data-cmd="Plegar la barra lateral" onClick={() => onOpen(null)} /> : <button data-cmd="Abrir la barra lateral" onClick={() => onOpen(hasSubs ? 'translate' : 'import')} />}
       </span>

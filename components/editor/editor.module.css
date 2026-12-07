@@ -88,7 +88,8 @@
 
 /* Los pasos, como iconos en un raíl: importar, transcribir, traducir,
    entregar; bajo una raya, lo que no es un paso: revisar,
-   propiedades, comentarios. El nombre aparece al pasar por encima; pulsar
+   propiedades, comentarios; y abajo del todo, aparte, el último paso:
+   enviar. El nombre aparece al pasar por encima; pulsar
    uno abre la barra lateral con lo suyo, y pulsar el que está abierto la
    pliega. */
 .rail {
@@ -97,7 +98,7 @@
   flex-direction: column;
   align-items: center;
   gap: var(--sp-1);
-  padding-top: var(--sp-2);
+  padding: var(--sp-2) 0;
   border-right: 1px solid var(--line);
 }
 
@@ -121,6 +122,8 @@
 
 /* La raya entre los pasos y lo demás. */
 .railSep { width: 20px; margin: var(--sp-2) 0; border: 0; border-top: 1px solid var(--line-2); }
+/* La de Enviar se va al pie: lo último, separado de todo. */
+.railFoot { margin-top: auto; }
 
 /* El nombre, al pasar por encima: a la derecha del icono, sin esperar. */
 .railBtn::after {

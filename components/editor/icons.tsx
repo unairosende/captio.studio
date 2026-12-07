@@ -39,6 +39,11 @@ export const DeliverIcon = () => (
   <Svg><path d="M8 1.5v8M5 6.5l3 3 3-3" /><path d="M2.5 11v3h11v-3" /></Svg>
 )
 
+/** A paper plane: what leaves for the client. */
+export const SendIcon = () => (
+  <Svg><path d="M14.5 1.5 7 9" /><path d="M14.5 1.5 10 14.5 7 9 1.5 6z" /></Svg>
+)
+
 /** An eye: the track, read again — a translation against the original, or the original itself. */
 export const ReviewIcon = () => (
   <Svg><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z" /><circle cx="8" cy="8" r="2" /></Svg>

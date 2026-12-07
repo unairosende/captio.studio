@@ -11,7 +11,7 @@ import s from './editor.module.css'
 import { tabText } from './useJobs'
 
 /**
- * «Enviar al portal», in Entregar: the tab on screen, as the file Exportar
+ * «Enviar al portal», in Enviar: the tab on screen, as the file Exportar
  * would download, to the video in Keweke's portal the sequence was opened from.
  * Only there when it was — the sequence remembers which video (settings.portal).
  *
@@ -32,7 +32,7 @@ export default function SendToPortal() {
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState<PortalReply & { idioma: string; at: string } | null>(null)
   const [error, setError] = useState<{ idioma: string; text: string } | null>(null)
-  // Entregar is a long column and this sits at the bottom: bring the answer into view.
+  // This sits at the bottom of Enviar, under the review link: bring the answer into view.
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { if (sent) box.current?.scrollIntoView({ block: 'nearest' }) }, [sent])
   const video = settings.portal
