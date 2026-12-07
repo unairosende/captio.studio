@@ -71,21 +71,29 @@ export async function POST(req: NextRequest) {
   // stays live, and paid for, until then.
   const cancelAt = sub.cancel_at ?? (sub.cancel_at_period_end ? periodEnd : null)
 
-  await upsertSubscription({
-    id: sub.id,
-    orgId,
-    stripeCustomerId: typeof sub.customer === 'string' ? sub.customer : sub.customer.id,
-    // A deleted subscription still arrives with its last status; what matters
-    // for access is that it is no longer live.
-    status:
-      event.type === 'customer.subscription.deleted'
-        ? 'canceled'
-        : (sub.status as SubscriptionStatus),
-    plan: planId,
-    seats,
-    currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
-    cancelAt: cancelAt ? new Date(cancelAt * 1000).toISOString() : null,
-  })
+  try {
+    await upsertSubscription({
+      id: sub.id,
+      orgId,
+      stripeCustomerId: typeof sub.customer === 'string' ? sub.customer : sub.customer.id,
+      // A deleted subscription still arrives with its last status; what matters
+      // for access is that it is no longer live.
+      status:
+        event.type === 'customer.subscription.deleted'
+          ? 'canceled'
+          : (sub.status as SubscriptionStatus),
+      plan: planId,
+      seats,
+      currentPeriodEnd: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
+      cancelAt: cancelAt ? new Date(cancelAt * 1000).toISOString() : null,
+    })
+  } catch (err) {
+    // The organisation was erased (DELETE /api/organization cancels first, so
+    // this is the cancellation arriving after it). Nothing left to record, and
+    // a 500 would have Stripe retry it for days.
+    if ((err as { code?: string }).code === '23503') return NextResponse.json({ received: true })
+    throw err
+  }
 
   return NextResponse.json({ received: true })
 }

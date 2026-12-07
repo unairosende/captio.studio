@@ -139,6 +139,10 @@ export const authOptions = {
 
   plugins: [
     organization({
+      // DELETE /api/organization is the only way out: it cancels the
+      // subscription and empties the bucket first. Better Auth's own endpoint
+      // would drop the rows and leave both.
+      disableOrganizationDeletion: true,
       // A seat is a paid thing; the ceiling gets raised from the subscription,
       // not from a constant, once billing is wired.
       membershipLimit: 100,

@@ -72,7 +72,11 @@ export async function getStripeCustomerId(orgId: string): Promise<string | null>
  * Record what Stripe says, keyed by the Stripe subscription id.
  *
  * Webhooks arrive out of order and more than once, so this must be idempotent:
- * the same event replayed has to leave the same row, not a second one.
+ * the same event replayed has to leave the same row, not a second one. And an
+ * ended subscription stays ended: Stripe never brings one back (a new one gets
+ * a new id), so an `updated` that failed once and is retried after `deleted`
+ * landed is stale news. Written over the cancellation, it would leave a
+ * cancelled plan live and free for good. Null when that is what was refused.
  */
 export async function upsertSubscription(input: {
   id: string
@@ -83,7 +87,7 @@ export async function upsertSubscription(input: {
   seats?: number
   currentPeriodEnd?: string | null
   cancelAt?: string | null
-}): Promise<SubscriptionRow> {
+}): Promise<SubscriptionRow | null> {
   const rows = await query<SubscriptionRow>(
     `insert into subscriptions
        (id, org_id, stripe_customer_id, status, plan, seats, current_period_end, cancel_at)
@@ -95,6 +99,7 @@ export async function upsertSubscription(input: {
        current_period_end = excluded.current_period_end,
        cancel_at          = excluded.cancel_at,
        updated_at         = now()
+     where subscriptions.status <> all($9::text[])
      returning *`,
     [
       input.id,
@@ -105,10 +110,14 @@ export async function upsertSubscription(input: {
       input.seats ?? 1,
       input.currentPeriodEnd ?? null,
       input.cancelAt ?? null,
+      ENDED,
     ],
   )
-  return rows[0]
+  return rows[0] ?? null
 }
+
+/** The statuses Stripe never leaves. */
+const ENDED = ['canceled', 'incomplete_expired']
 
 // ── Usage ──────────────────────────────────────────────────────────────────
 

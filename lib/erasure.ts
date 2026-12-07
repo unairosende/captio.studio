@@ -44,10 +44,12 @@ export async function eraseOrganization(orgId: string): Promise<ErasureSummary> 
       await getStripe().subscriptions.cancel(sub.id)
       subscriptionCanceled = true
     } catch (err) {
-      // A subscription Stripe has already ended throws here; so does a genuine
-      // outage. Neither should strand the erasure — the row is about to be gone
-      // regardless — so this is logged, not raised.
-      console.error(`erasure: could not cancel Stripe subscription ${sub.id} for org ${orgId}`, err)
+      // A subscription Stripe has already ended throws here, and that is fine
+      // to step past. An outage or a timeout is not: the organisation would be
+      // gone while Stripe goes on charging a customer left with no account to
+      // cancel from. Raised, so nothing is deleted and the owner can retry.
+      if (!(await alreadyEnded(sub.id))) throw err
+      console.error(`erasure: Stripe subscription ${sub.id} for org ${orgId} had already ended`, err)
     }
   }
 
@@ -56,6 +58,16 @@ export async function eraseOrganization(orgId: string): Promise<ErasureSummary> 
   await deleteOrganization(orgId)
 
   return { objectsDeleted, subscriptionCanceled }
+}
+
+/** Whether Stripe has this subscription as over, or does not have it at all. */
+async function alreadyEnded(id: string): Promise<boolean> {
+  try {
+    const sub = await getStripe().subscriptions.retrieve(id)
+    return sub.status === 'canceled' || sub.status === 'incomplete_expired'
+  } catch (err) {
+    return (err as { code?: string }).code === 'resource_missing'
+  }
 }
 
 /**
