@@ -108,10 +108,15 @@ export function useTranslate() {
   const spent = useSpent()
 
   async function start(lang: string) {
-    const { subtitles, srcLang, settings, sequenceId, mediaId, projectId, setTranslateJob, setTranslation } =
+    const { subtitles, srcLang, settings, sequenceId, projectId, setTranslateJob, setTranslation } =
       useSubtitleStore.getState()
     const glossary = termsInForce(useSubtitleStore.getState())
     if (!lang || !subtitles.length) return
+    // The server translates the saved lines (it charges by them), so there must be some.
+    if (!sequenceId) {
+      setTranslateJob({ running: false, progress: 0, message: '', error: 'Espera a que se guarde la secuencia y vuelve a traducir.' })
+      return
+    }
 
     const BATCH = TRANSLATION_BATCH
     const PAUSE = TRANSLATION_PAUSE_MS
@@ -164,11 +169,9 @@ export function useTranslate() {
             sourceLang: srcLang,
             // Orientation, lines and line length: what each translation must fit.
             ...settings,
-            // Which material this belongs to. Plans are sold in minutes, so a
-            // translation that names neither an upload nor a saved sequence
-            // has nothing the server can charge — and is refused.
+            // Which material this belongs to. Plans are sold in minutes, and
+            // the server translates (and charges by) this sequence's saved lines.
             sequenceId,
-            mediaId,
             // Sent with every batch: each request is its own conversation.
             glossary,
             corrections: like(batch.map(s => s.text)),

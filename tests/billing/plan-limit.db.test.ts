@@ -95,6 +95,47 @@ describe('the minutes a plan includes', { skip: !HAS_DB && 'DATABASE_URL not set
     assert.equal(await currentMonthMediaSeconds(org), 900)
   })
 
+  it('charges what a sequence grew by, not the whole of it again', async () => {
+    const solo = `test_org_${randomBytes(6).toString('hex')}`
+    const soloProject = await newOrg(solo)
+    try {
+      // Save one cue, translate, paste the rest of the feature in, translate again.
+      const sequence = await newSequence(solo, soloProject)
+      assert.equal(await billSequence(solo, sequence, 5), 5)
+      assert.equal(await billSequence(solo, sequence, 7_200), 7_195)
+      assert.equal(await trialMediaSeconds(solo), 7_200)
+
+      // A transcribed upload attached to a sequence pays for its span.
+      const other = await newSequence(solo, soloProject)
+      const media = await newMedia(solo, 600)
+      await billMedia(solo, media, 600)
+      await query('update media set sequence_id = $3 where org_id = $1 and id = $2', [solo, media, other])
+      assert.equal(await billSequence(solo, other, 590), 0)
+    } finally {
+      await query('delete from "organization" where id = $1', [solo])
+    }
+  })
+
+  it('keeps a charge when the work it paid for is deleted', async () => {
+    const solo = `test_org_${randomBytes(6).toString('hex')}`
+    const soloProject = await newOrg(solo)
+    try {
+      const sequence = await newSequence(solo, soloProject)
+      const media = await newMedia(solo, 1_800)
+      await query('update media set sequence_id = $3 where org_id = $1 and id = $2', [solo, media, sequence])
+      await billMedia(solo, media, 1_800)
+      await billSequence(solo, await newSequence(solo, soloProject), 60)
+      assert.equal(await trialMediaSeconds(solo), 1_860)
+
+      // Otherwise transcribe, export, delete, and the trial has its minutes back.
+      await query('delete from projects where org_id = $1 and id = $2', [solo, soloProject])
+      assert.equal(await trialMediaSeconds(solo), 1_860)
+      assert.equal(await currentMonthMediaSeconds(solo), 1_860)
+    } finally {
+      await query('delete from "organization" where id = $1', [solo])
+    }
+  })
+
   /**
    * Optimistic locking is by version counter, and the trigger on `sequences`
    * bumps it on every UPDATE — including the one that records a charge. Left
@@ -129,12 +170,12 @@ describe('the minutes a plan includes', { skip: !HAS_DB && 'DATABASE_URL not set
 
   it('forgets what was charged last month', async () => {
     const media = await newMedia(org, 9_000)
+    await billMedia(org, media, 9_000)
     // Backdated by hand: billMedia always writes now(), and the whole question
-    // here is what happens to a row on the far side of the boundary.
+    // here is what happens to a charge on the far side of the boundary.
     await query(
-      `update media set billed_seconds = 9000,
-                        billed_at      = date_trunc('month', now()) - interval '1 day'
-        where org_id = $1 and id = $2`,
+      `update billed_material set billed_at = date_trunc('month', now()) - interval '1 day'
+        where org_id = $1 and media_id = $2`,
       [org, media],
     )
 

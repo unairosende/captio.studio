@@ -207,9 +207,10 @@ export async function updateProject(
  * caller's, because this is the database and that is the bucket; a row of its
  * own per object is what lets the sweeper and erasure go on deleting by key.
  *
- * Billing comes across as already paid, at zero seconds: the copy is the same
- * material, every language was included in what was charged for it, and
- * counting its minutes again would double the month for nothing new.
+ * Billing comes across as already paid: the copy carries what the original had
+ * paid for, so translating it charges nothing new. No charge is written to
+ * billed_material, which is what the allowance is summed from, so its minutes
+ * are not counted twice — and deleting the original does not give them back.
  *
  * Returns `null` when the project does not exist or belongs to another
  * organisation.
@@ -245,7 +246,7 @@ export async function duplicateProject(
       `insert into sequences (id, org_id, project_id, name, source_lang, target_langs, fps, data,
                               created_by, billed_seconds, billed_at)
        select pair.copy, s.org_id, $3, s.name, s.source_lang, s.target_langs, s.fps, s.data,
-              $4, 0, s.billed_at
+              $4, s.billed_seconds, s.billed_at
          from sequences s
          join unnest($5::uuid[], $6::uuid[]) as pair(original, copy) on pair.original = s.id
         where s.org_id = $1 and s.project_id = $2`,
@@ -257,7 +258,7 @@ export async function duplicateProject(
         `insert into media (org_id, sequence_id, storage_key, filename, content_type, bytes,
                             duration_seconds, peaks, created_by, billed_seconds, billed_at)
          select m.org_id, pair.copy, k.copy, m.filename, m.content_type, m.bytes,
-                m.duration_seconds, m.peaks, m.created_by, 0, m.billed_at
+                m.duration_seconds, m.peaks, m.created_by, m.billed_seconds, m.billed_at
            from media m
            join unnest($2::uuid[], $3::text[]) as k(media, copy) on k.media = m.id
            join unnest($4::uuid[], $5::uuid[]) as pair(original, copy) on pair.original = m.sequence_id

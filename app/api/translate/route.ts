@@ -18,9 +18,9 @@ import { askInHalves } from '@/lib/ai/halves'
 import { billSequence, logUsage } from '@/lib/db/billing'
 import { checkAllowance, paywallResponse } from '@/lib/entitlement'
 import { costUsd } from '@/lib/pricing'
-import { getMedia } from '@/lib/db/media'
 import { getSequence } from '@/lib/db/sequences'
 import { materialSeconds, qcFor, readSettings, reflowText } from '@/lib/subtitles'
+import { readCues } from '@/lib/subtitles/data'
 
 export const maxDuration = 300
 
@@ -239,9 +239,8 @@ interface Body {
   extraInstructions?: string
   /** Untrusted like the rest: the prompt builder caps and clamps them. */
   corrections?: { source: string; translation: string }[]
+  /** The saved sequence a translation belongs to; its stored lines are what is translated. */
   sequenceId?: string
-  /** The upload this work came from, when it was transcribed rather than imported. */
-  mediaId?: string
 }
 
 /**
@@ -270,7 +269,8 @@ export async function POST(req: NextRequest) {
   if (!Array.isArray(body.cues) || !body.cues.every(c => typeof c === 'string')) {
     return NextResponse.json({ error: 'cues must be an array of strings' }, { status: 400 })
   }
-  const cues = body.cues as string[]
+  // Replaced by the stored text for a translation: see WHICH MATERIAL below.
+  let cues = body.cues as string[]
   if (!cues.length) return NextResponse.json({ error: 'cues is empty' }, { status: 400 })
   if (cues.length > MAX_CUES) {
     return NextResponse.json({ error: `at most ${MAX_CUES} cues per request` }, { status: 400 })
@@ -399,50 +399,46 @@ export async function POST(req: NextRequest) {
   // WHICH MATERIAL THIS BELONGS TO.
   //
   // The plans are sold in minutes of material, so a translation has to name the
-  // material it is part of or there is nothing to charge. Two answers are
-  // valid: an upload, already paid for when it was transcribed, or a saved
-  // sequence, which is how subtitles that arrived as a file are measured.
+  // saved sequence it is part of, and it translates that sequence's own words:
+  // the cue numbers in the request pick lines of the stored track, and the text
+  // that goes to the model is the stored text. Taking the request's text, any
+  // billed upload or tiny saved sequence could carry a whole feature's worth of
+  // lines through for free. The charge is the stored span's growth beyond what
+  // is already paid for (billSequence), so a transcribed job costs nothing more
+  // and an import is charged once, as it grows.
   //
-  // Neither is refused rather than waved through. An unsaved import is the one
-  // path that could translate a whole feature without ever spending a minute,
-  // and the fix is a save, which the message asks for.
+  // An unsaved sequence, or lines added since the last save, are refused rather
+  // than waved through; the fix is a save, which the editor makes every couple
+  // of seconds.
   //
   // Only a translation. Everything else here reads or reworks text that is
   // already present — it cannot bring new material in, and the minutes were
   // charged when the material arrived. Demanding an identifier from those would
   // have broken the overlength auto-fix, the QA pass, the correction pass and
   // the review for nothing.
-  const sequenceId = typeof body.sequenceId === 'string' ? body.sequenceId : ''
-  const mediaId = typeof body.mediaId === 'string' ? body.mediaId : ''
+  if (task === 'translate') {
+    const sequenceId = typeof body.sequenceId === 'string' ? body.sequenceId : ''
+    const sequence = sequenceId ? await getSequence(ctx.orgId, sequenceId) : null
+    if (sequenceId && !sequence) return NextResponse.json({ error: 'Unknown sequence' }, { status: 404 })
 
-  // An upload is paid-for material only once a transcription charged it. One
-  // that was only uploaded — a picture swapped under imported cues — is
-  // charged as the sequence it belongs to, like any import.
-  const media = task === 'translate' && mediaId ? await getMedia(ctx.orgId, mediaId) : null
-
-  if (task !== 'translate') {
-    // Nothing to charge, nothing to identify.
-  } else if (mediaId && !media) {
-    return NextResponse.json({ error: 'Unknown media' }, { status: 404 })
-  } else if (media?.billed_at) {
-    // Ownership was the check; the charge happened at transcription.
-  } else if (sequenceId) {
-    const sequence = await getSequence(ctx.orgId, sequenceId)
-    if (!sequence) return NextResponse.json({ error: 'Unknown sequence' }, { status: 404 })
+    const stored = sequence ? readCues(sequence.data).subtitles : []
+    const byNumber = new Map(stored.map(c => [c.index, c.text]))
+    const saved = cueNumbers.map(n => byNumber.get(n))
+    if (!sequence || saved.some(t => t === undefined)) {
+      return NextResponse.json(
+        {
+          error:
+            'Save this sequence before translating it. The plan is measured in minutes of ' +
+            'material, and what is not saved has nothing to measure yet.',
+        },
+        { status: 400 },
+      )
+    }
+    cues = saved as string[]
 
     // Computed from what is stored, never from the request. A duration the
     // browser supplies is a duration the browser can set to one second.
-    const data = sequence.data as { subtitles?: unknown } | null
-    await billSequence(ctx.orgId, sequenceId, materialSeconds(data?.subtitles))
-  } else {
-    return NextResponse.json(
-      {
-        error:
-          'Save this sequence before translating it. The plan is measured in minutes of ' +
-          'material, and an unsaved import has nothing to measure yet.',
-      },
-      { status: 400 },
-    )
+    await billSequence(ctx.orgId, sequenceId, materialSeconds(stored))
   }
 
   try {

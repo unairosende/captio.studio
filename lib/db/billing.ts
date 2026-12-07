@@ -1,4 +1,4 @@
-import { query, queryOne, requireOrg } from './client.ts'
+import { query, queryOne, requireOrg, transaction } from './client.ts'
 
 // ── Subscriptions ──────────────────────────────────────────────────────────
 
@@ -233,15 +233,22 @@ export async function billMedia(
   mediaId: string,
   seconds: number,
 ): Promise<number> {
-  const row = await queryOne<{ billed_seconds: number }>(
-    `update media
-        set billed_seconds = $3,
-            billed_at      = now()
-      where org_id = $1 and id = $2 and billed_at is null
-      returning billed_seconds`,
+  // The charge and its record in one statement: billed_material is what the
+  // allowance is summed from, and it outlives the upload (see migration 0021).
+  const row = await queryOne<{ seconds: number }>(
+    `with charged as (
+       update media
+          set billed_seconds = $3,
+              billed_at      = now()
+        where org_id = $1 and id = $2 and billed_at is null
+        returning org_id, id, billed_seconds
+     )
+     insert into billed_material (org_id, media_id, seconds)
+     select org_id, id, billed_seconds from charged where billed_seconds > 0
+     returning seconds`,
     [requireOrg(orgId), mediaId, Math.max(0, Math.ceil(seconds))],
   )
-  return row?.billed_seconds ?? 0
+  return row?.seconds ?? 0
 }
 
 /**
@@ -250,21 +257,46 @@ export async function billMedia(
  * The duration is the span of the cues, computed by the caller from the saved
  * sequence — never from the request. A billing quantity the browser supplies is
  * a billing quantity the browser can set to zero.
+ *
+ * Charges what the span has grown beyond what is already paid for — this
+ * sequence's own `billed_seconds` plus the transcribed uploads attached to it —
+ * so translating again costs nothing, and saving one cue, translating, then
+ * pasting in the rest of a feature does not get the rest free. Locked, so two
+ * batches of the same translation arriving at once charge the growth once.
  */
 export async function billSequence(
   orgId: string,
   sequenceId: string,
   seconds: number,
 ): Promise<number> {
-  const row = await queryOne<{ billed_seconds: number }>(
-    `update sequences
-        set billed_seconds = $3,
-            billed_at      = now()
-      where org_id = $1 and id = $2 and billed_at is null
-      returning billed_seconds`,
-    [requireOrg(orgId), sequenceId, Math.max(0, Math.ceil(seconds))],
-  )
-  return row?.billed_seconds ?? 0
+  return transaction(async run => {
+    const [paid] = await run<{ seconds: number }>(
+      `select s.billed_seconds
+            + coalesce((select sum(m.billed_seconds) from media m
+                         where m.org_id = $1 and m.sequence_id = s.id), 0)::int as seconds
+         from sequences s
+        where s.org_id = $1 and s.id = $2
+          for update of s`,
+      [requireOrg(orgId), sequenceId],
+    )
+    if (!paid) return 0
+    const growth = Math.max(0, Math.ceil(seconds) - paid.seconds)
+    if (!growth) return 0
+
+    // Only billing columns change, so the version the editor holds stays valid (0009).
+    await run(
+      `update sequences
+          set billed_seconds = billed_seconds + $3,
+              billed_at      = coalesce(billed_at, now())
+        where org_id = $1 and id = $2`,
+      [requireOrg(orgId), sequenceId, growth],
+    )
+    await run(
+      `insert into billed_material (org_id, sequence_id, seconds) values ($1, $2, $3)`,
+      [requireOrg(orgId), sequenceId, growth],
+    )
+    return growth
+  })
 }
 
 /**
@@ -301,15 +333,14 @@ export async function markSequencePaid(orgId: string, sequenceId: string): Promi
  * to subscribe is a different promise from the one they read.
  *
  * Summed across both places material can enter from — an upload and an import —
- * because they spend the same pool.
+ * because they spend the same pool. From billed_material rather than the media
+ * and sequences rows, which a deletion takes with it and so gave the minutes back.
  */
 export async function currentMonthMediaSeconds(orgId: string): Promise<number> {
   const row = await queryOne<{ total: string }>(
-    `select coalesce((select sum(billed_seconds) from media
-                       where org_id = $1 and billed_at >= date_trunc('month', now())), 0)
-          + coalesce((select sum(billed_seconds) from sequences
-                       where org_id = $1 and billed_at >= date_trunc('month', now())), 0)
-            as total`,
+    `select coalesce(sum(seconds), 0) as total
+       from billed_material
+      where org_id = $1 and billed_at >= date_trunc('month', now())`,
     [requireOrg(orgId)],
   )
   return Number(row?.total ?? 0)
@@ -324,9 +355,7 @@ export async function currentMonthMediaSeconds(orgId: string): Promise<number> {
  */
 export async function trialMediaSeconds(orgId: string): Promise<number> {
   const row = await queryOne<{ total: string }>(
-    `select coalesce((select sum(billed_seconds) from media     where org_id = $1), 0)
-          + coalesce((select sum(billed_seconds) from sequences where org_id = $1), 0)
-            as total`,
+    `select coalesce(sum(seconds), 0) as total from billed_material where org_id = $1`,
     [requireOrg(orgId)],
   )
   return Number(row?.total ?? 0)

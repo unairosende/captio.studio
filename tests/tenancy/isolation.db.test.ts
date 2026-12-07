@@ -19,7 +19,7 @@ import {
   updateSequence,
 } from '../../lib/db/sequences.ts'
 import { createComment, deleteComment, listComments } from '../../lib/db/comments.ts'
-import { currentMonthCostUsd, logUsage } from '../../lib/db/billing.ts'
+import { billSequence, currentMonthCostUsd, logUsage } from '../../lib/db/billing.ts'
 import { createMedia, getMedia, playableMedia, playableMediaInProject } from '../../lib/db/media.ts'
 import { getOrgGlossary, setOrgGlossary } from '../../lib/db/org-glossary.ts'
 import { requireDisposableDatabase } from '../support/disposable-db.ts'
@@ -127,11 +127,12 @@ describe(
       assert.notEqual(copied.id, seq.id)
       // The copied object, through a row of its own.
       assert.equal((await playableMedia(orgA, copied.id))?.storage_key, `${orgA}/ep1-copy.mp4`)
-      // Already paid for, and not counted a second time.
+      // Already paid for: translating the copy charges nothing new.
       const [billing] = await query<{ billed_seconds: number; billed_at: string | null }>(
         `select billed_seconds, billed_at from sequences where org_id = $1 and id = $2`, [orgA, copied.id])
-      assert.equal(billing.billed_seconds, 0)
+      assert.equal(billing.billed_seconds, 600)
       assert.ok(billing.billed_at)
+      assert.equal(await billSequence(orgA, copied.id, 600), 0)
       // The original keeps everything it had.
       assert.equal((await listSequences(orgA, p.id)).length, 1)
     })
