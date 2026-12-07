@@ -165,7 +165,8 @@ export async function dropCommentsForCue(
 }
 
 /**
- * Replay the editor's structural edits over the anchors, in the order they happened.
+ * Replay the editor's structural edits over the anchors — comments and the
+ * clients' pending proposals — in the order they happened.
  *
  * ponytail: deleting a cue takes its comments with it, and undoing the delete does
  * not bring them back — the rows are gone by the time the undo is saved. Restoring
@@ -180,9 +181,20 @@ export async function applyAnchorOps(
   for (const op of ops) {
     if (op.dropIndex !== undefined) {
       await dropCommentsForCue(orgId, sequenceId, op.dropIndex, run)
+      // A client's proposal for a cue that is gone has nothing left to change.
+      await run(
+        `delete from review_suggestions where org_id = $1 and sequence_id = $2 and cue_index = $3`,
+        [requireOrg(orgId), sequenceId, op.dropIndex],
+      )
     }
     if (op.delta !== 0) {
       await shiftCommentAnchors(orgId, sequenceId, op.fromIndex, op.delta, run)
+      // Proposals point at cue numbers exactly as notes do (lib/db/suggestions.ts).
+      await run(
+        `update review_suggestions set cue_index = cue_index + $4
+          where org_id = $1 and sequence_id = $2 and cue_index >= $3`,
+        [requireOrg(orgId), sequenceId, op.fromIndex, op.delta],
+      )
     }
   }
 }

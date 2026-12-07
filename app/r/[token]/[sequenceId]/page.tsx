@@ -10,6 +10,7 @@ import { getProject } from '@/lib/db/projects'
 import { sequenceInLink, touchGuest } from '@/lib/db/review-links'
 import { getSequence, listVersions } from '@/lib/db/sequences'
 import { sequencePlayback } from '@/lib/storage/playback'
+import { listSuggestions } from '@/lib/db/suggestions'
 import { readCues } from '@/lib/subtitles/data'
 
 /**
@@ -43,12 +44,13 @@ export default async function GuestReviewPage({ params, searchParams }: Props) {
 
   // The playback URL is signed here too, against the organisation the link
   // resolved to: a guest gets the picture without any route of their own for it.
-  const [sequence, project, comments, versions, playback] = await Promise.all([
+  const [sequence, project, comments, versions, playback, suggestions] = await Promise.all([
     getSequence(link.org_id, sequenceId),
     getProject(link.org_id, link.project_id),
     listComments(link.org_id, sequenceId),
     listVersions(link.org_id, sequenceId),
     sequencePlayback(link.org_id, sequenceId),
+    listSuggestions(link.org_id, sequenceId),
     touchGuest(link.org_id, guest.id),
   ])
   if (!sequence || !project) notFound()
@@ -77,6 +79,7 @@ export default async function GuestReviewPage({ params, searchParams }: Props) {
       }}
       comments={comments}
       versions={versions}
+      suggestions={suggestions}
       playback={playback}
       focusCue={Number.isInteger(focus) && focus > 0 ? focus : undefined}
     />

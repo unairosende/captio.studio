@@ -73,6 +73,9 @@
 }
 .notice > :global(.btn) { margin-left: auto; }
 
+/* Al cliente: lo que corrige es una propuesta. Neutro: no es un error ni un aviso de calidad. */
+.proposeNote { flex: none; margin: 0; padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--line); background: var(--s1); color: var(--ink-2); font-size: var(--fs-sm); }
+
 .body { flex: 1; min-height: 0; display: flex; }
 
 .picture { flex: 0 0 clamp(300px, 36vw, 640px); min-width: 0; border-right: 1px solid var(--line); background: var(--s1); overflow: auto; }
@@ -143,6 +146,8 @@
 .cell[data-editable] { cursor: text; }
 .cell[data-editable]:hover { background: var(--hover); }
 .cell[data-edited] { box-shadow: inset 2px 0 0 var(--ok); }
+/* Al equipo: un cliente ha propuesto otra cosa para esta línea (el panel Feedback dice qué). */
+.cell[data-proposed] { box-shadow: inset 2px 0 0 var(--ink-3); }
 .text { white-space: pre-wrap; word-break: break-word; }
 .edit { font-size: var(--fs-md); }
 .cellBadge { position: absolute; top: var(--sp-2); right: var(--sp-2); }
@@ -177,6 +182,13 @@
 .changeText { word-break: break-word; }
 .ins { color: var(--ok); text-decoration: none; }
 .del { color: var(--danger); text-decoration: line-through; opacity: .8; }
+
+/* ── El feedback del cliente (el equipo) ───────────────────────────────── */
+
+.proposalHead { display: flex; align-items: center; gap: var(--sp-2); }
+.proposalHead > :global(.btn) { margin-left: auto; }
+.proposalNote { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); }
+.feedbackFoot { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line-2); font-size: var(--fs-sm); }
 
 @media (max-width: 680px) {
   .main { padding-top: var(--sp-6); }

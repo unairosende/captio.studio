@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requireActor } from '@/lib/auth/actor'
 import { ForbiddenError, authErrorResponse } from '@/lib/auth/session'
 import { ConflictError, getSequence, saveTextEdits } from '@/lib/db/sequences'
+import { proposeEdits } from '@/lib/db/suggestions'
 import { UnknownCueError, type TextEdit } from '@/lib/subtitles/data'
 
 /**
@@ -12,6 +13,11 @@ import { UnknownCueError, type TextEdit } from '@/lib/subtitles/data'
  * the whole blob, and whoever sends it decides the shape of the track. This
  * route takes lines — a language, a number, new words — and the shape cannot
  * change, whoever is asking. That is what makes it safe to hand to a client.
+ *
+ * A client's lines do not reach the sequence from here: they are kept as
+ * proposals (lib/db/suggestions.ts) until the team applies them with «Aplicar
+ * feedback». The answer to a guest is every pending proposal; to the team, the
+ * saved sequence, as before.
  */
 
 interface Params {
@@ -57,10 +63,15 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!edits) return NextResponse.json({ error: 'Which subtitles, and what should they say?' }, { status: 400 })
 
   try {
+    if (actor.kind === 'guest') {
+      const suggestions = await proposeEdits(actor.orgId, id, actor.guestId, edits)
+      if (!suggestions) return NextResponse.json({ error: 'Sequence not found' }, { status: 404 })
+      return NextResponse.json({ suggestions })
+    }
+
     const sequence = await saveTextEdits(actor.orgId, id, edits, {
       expectedVersion: typeof body?.version === 'number' ? body.version : undefined,
-      createdBy: actor.kind === 'user' ? actor.userId : null,
-      guestId: actor.kind === 'guest' ? actor.guestId : null,
+      createdBy: actor.userId,
       note: typeof body?.note === 'string' ? body.note.trim().slice(0, 200) || null : null,
     })
     if (!sequence) return NextResponse.json({ error: 'Sequence not found' }, { status: 404 })

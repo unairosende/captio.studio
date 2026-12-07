@@ -8,6 +8,7 @@ import CommentsPanel from '@/components/comments/CommentsPanel'
 import Player from '@/components/video/Player'
 import { api, send } from '@/lib/api'
 import type { VersionSummary } from '@/lib/db/sequences'
+import type { SuggestionRow } from '@/lib/db/suggestions'
 import { knownSource, shortLang } from '@/lib/lang'
 import { REVIEW_TOKEN_HEADER } from '@/lib/review/protocol'
 import { readCues, srtToSec, wordDiff } from '@/lib/subtitles'
@@ -60,6 +61,12 @@ export interface ReviewProps {
   }
   comments: ProjectComment[]
   versions: VersionSummary[]
+  /**
+   * What clients have proposed and the team has not applied yet. A client sees
+   * the sheet with these over the team's words; the team sees them in the
+   * Feedback panel, where «Aplicar feedback» takes them in.
+   */
+  suggestions: SuggestionRow[]
   /** The sequence's upload, signed on the server; null when it has none. */
   playback: Playback | null
   /** A cue to scroll to on arrival — the one an email was about. */
@@ -79,6 +86,15 @@ const applyLocally = (cues: Cues, edit: TextEdit): Cues => {
     : { ...cues, translations: { ...cues.translations, [edit.lang]: rewrite(cues.translations[edit.lang] ?? []) } }
 }
 
+/** The client's lines over the team's; later proposals for the same line last, as the server orders them. */
+const overlay = (cues: Cues, list: SuggestionRow[]): Cues =>
+  list.reduce((c, p) => applyLocally(c, { lang: p.lang, index: p.cue_index, text: p.text }), cues)
+
+const cellKey = (index: number, lang: string) => `${index}|${lang}`
+
+/** v01, v02…: the numbered versions «Aplicar feedback» makes. Null for an ordinary save. */
+const vLabel = (v: { milestone: number | null }) => (v.milestone ? `v${String(v.milestone).padStart(2, '0')}` : null)
+
 const when = (iso: string) =>
   new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 
@@ -88,7 +104,14 @@ export default function ReviewClient(props: ReviewProps) {
   const { token, self, canEdit, canRestore, back, project, sequence, playback, focusCue } = props
   const router = useRouter()
 
-  const [cues, setCues] = useState<Cues>({ subtitles: sequence.subtitles, translations: sequence.translations })
+  // A client's corrections are proposals (lib/db/suggestions.ts): they see them
+  // on the sheet, the team's words stay underneath until the team applies them.
+  const proposing = Boolean(self.guestId)
+  const [suggestions, setSuggestions] = useState(props.suggestions)
+  const [cues, setCues] = useState<Cues>(() => {
+    const real = { subtitles: sequence.subtitles, translations: sequence.translations }
+    return proposing ? overlay(real, props.suggestions) : real
+  })
   const [version, setVersion] = useState(sequence.version)
   const [comments, setComments] = useState(props.comments)
   const [versions, setVersions] = useState(props.versions)
@@ -124,7 +147,8 @@ export default function ReviewClient(props: ReviewProps) {
   const [unsaved, setUnsaved] = useState(0)
   const [conflict, setConflict] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [edited, setEdited] = useState(() => new Set<string>())
+  const [edited, setEdited] = useState(() =>
+    new Set<string>(proposing ? props.suggestions.map(p => cellKey(p.cue_index, p.lang)) : []))
 
   const authHeaders = useMemo(() => { const h: Record<string, string> = {}; if (token) h[REVIEW_TOKEN_HEADER] = token; return h }, [token])
 
@@ -186,7 +210,8 @@ export default function ReviewClient(props: ReviewProps) {
     setSaving(true)
     setError(null)
 
-    const r = await send<{ sequence: { version: number } }>(`/api/sequences/${sequence.id}/edits`, { version, edits }, 'POST', authHeaders)
+    const r = await send<{ sequence?: { version: number }; suggestions?: SuggestionRow[] }>(
+      `/api/sequences/${sequence.id}/edits`, { version, edits }, 'POST', authHeaders)
     setSaving(false)
 
     if (r.status === 409) {
@@ -206,7 +231,13 @@ export default function ReviewClient(props: ReviewProps) {
       if (pending.current.get(key) === e) pending.current.delete(key)
     }
     setUnsaved(pending.current.size)
-    setVersion(r.json.sequence.version)
+    // A guest's answer is every pending proposal, a member's the saved sequence.
+    const proposed = r.json.suggestions
+    if (proposed) {
+      setSuggestions(proposed)
+      setEdited(new Set([...proposed.map(p => cellKey(p.cue_index, p.lang)), ...pending.current.keys()]))
+    }
+    if (r.json.sequence) setVersion(r.json.sequence.version)
     if (pending.current.size) schedule()
   }, [authHeaders, saving, schedule, sequence.id, version])
 
@@ -295,12 +326,12 @@ export default function ReviewClient(props: ReviewProps) {
 
   async function restore() {
     if (!picked || !canRestore) return
-    const v = picked.summary.version ?? '?'
-    if (!confirm(`¿Dejar toda la secuencia como en la v${v}? Se guarda como una versión nueva.`)) return
+    const name = vLabel(picked.summary)
+    if (!confirm(`¿Dejar toda la secuencia como ${name ? `en la ${name}` : `estaba el ${when(picked.summary.created_at)}`}? Se guarda como una versión nueva.`)) return
     const r = await send(`/api/sequences/${sequence.id}`, {
       data: picked.cues,
       version,
-      note: `Restaurada la v${picked.summary.version ?? ''}`.trim(),
+      note: name ? `Restaurada la ${name}` : `Restaurada la versión del ${when(picked.summary.created_at)}`,
     }, 'PATCH', authHeaders)
     if (r.status === 409) { setConflict(true); return }
     if (!r.ok) { setError(r.error); return }
@@ -308,9 +339,36 @@ export default function ReviewClient(props: ReviewProps) {
     router.refresh()
   }
 
+  // ── Feedback (the team) ────────────────────────────────────────────────────
+  // Open on arrival when there is something to apply: that is what brings the
+  // team here from the editor's «Feedback del cliente».
+  const [feedbackOpen, setFeedbackOpen] = useState(!proposing && props.suggestions.length > 0)
+  const [applying, setApplying] = useState(false)
+  const proposedOn = useMemo(() => new Map(suggestions.map(p => [cellKey(p.cue_index, p.lang), p])), [suggestions])
+  const lastMilestone = versions.find(v => v.milestone !== null)
+  const nextLabel = vLabel({ milestone: Math.max(lastMilestone?.milestone ?? 0, 1) + 1 })
+
+  async function discard(p: SuggestionRow) {
+    const r = await api(`/api/sequences/${sequence.id}/feedback/${p.id}`, { method: 'DELETE' })
+    if (!r.ok && r.status !== 404) { setError(r.error); return }
+    setSuggestions(list => list.filter(x => x.id !== p.id))
+  }
+
+  async function applyFeedback() {
+    setApplying(true)
+    const r = await send(`/api/sequences/${sequence.id}/feedback`, {})
+    setApplying(false)
+    if (!r.ok) { setError(r.error); return }
+    // A new sequence version remounts the view (key) with the words and history the server now has.
+    router.refresh()
+  }
+
   // ── Render ─────────────────────────────────────────────────────────────────
   const cols = `56px 132px repeat(${shownLangs.length}, minmax(220px, 1fr))`
-  const status = saving ? 'Guardando…' : unsaved ? `${unsaved} sin guardar` : canEdit ? 'Guardado' : 'Solo lectura'
+  const status = saving ? 'Guardando…' : unsaved ? `${unsaved} sin guardar`
+    : !canEdit ? 'Solo lectura'
+      : !proposing ? 'Guardado'
+        : suggestions.some(p => p.guest_id === self.guestId) ? 'Propuestas guardadas' : 'Sin propuestas'
 
   return (
     <div className={`${s.page} ${s.app}`}>
@@ -336,13 +394,22 @@ export default function ReviewClient(props: ReviewProps) {
           <span>/</span>
           <span>{sequence.name}</span>
         </nav>
-        <span className="kbd">v{version}</span>
+        {lastMilestone && (
+          <span className="kbd" title={lastMilestone.note ?? undefined}>
+            {vLabel(lastMilestone)}{versions[0]?.id === lastMilestone.id ? '' : ' · con cambios'}
+          </span>
+        )}
         <span className={s.state} data-dirty={unsaved > 0 || undefined}>{status}</span>
         <div className={s.headEnd}>
+          {!proposing && suggestions.length > 0 && (
+            <button className="btn" aria-pressed={feedbackOpen} onClick={() => { setFeedbackOpen(o => !o); setHistoryOpen(false) }}>
+              Feedback · {suggestions.length}
+            </button>
+          )}
           <button
             className="btn"
             aria-pressed={historyOpen}
-            onClick={() => { setHistoryOpen(o => !o); if (!historyOpen) void refreshVersions() }}
+            onClick={() => { setHistoryOpen(o => !o); setFeedbackOpen(false); if (!historyOpen) void refreshVersions() }}
           >
             Versiones{versions.length ? ` · ${versions.length}` : ''}
           </button>
@@ -374,6 +441,11 @@ export default function ReviewClient(props: ReviewProps) {
         </div>
       </div>
 
+      {proposing && canEdit && (
+        <p className={s.proposeNote}>
+          Lo que corrijas queda como propuesta hasta que el equipo la aplique. Las líneas propuestas llevan una marca a la izquierda.
+        </p>
+      )}
       {conflict && (
         <div className={s.notice} role="alert">
           Alguien guardó esta secuencia después de que la abrieras. Recarga para ver su versión: lo que no
@@ -450,13 +522,16 @@ export default function ReviewClient(props: ReviewProps) {
                   const isEditing = editing?.index === cue.index && editing.lang === lang
                   const open = openOn.get(`${cue.index}|${lang === SOURCE ? '' : lang}`) ?? 0
                   const editable = canEdit && text !== undefined && !isEditing
+                  const proposal = proposing ? undefined : proposedOn.get(cellKey(cue.index, lang))
                   return (
                     <div
                       key={lang}
                       className={s.cell}
                       data-empty={text === undefined || undefined}
                       data-editable={editable || undefined}
-                      data-edited={edited.has(`${cue.index}|${lang}`) || undefined}
+                      data-edited={edited.has(cellKey(cue.index, lang)) || undefined}
+                      data-proposed={proposal ? '' : undefined}
+                      title={proposal ? `Propuesta de ${proposal.author_name}: ${proposal.text}` : undefined}
                       onClick={() => {
                         if (!editable) return
                         setDraft(text)
@@ -499,6 +574,59 @@ export default function ReviewClient(props: ReviewProps) {
           })}
         </div>
 
+        {/* Feedback: what clients proposed, for the team to take in */}
+        {feedbackOpen && !proposing && (
+          <aside className={s.history} aria-label="Feedback del cliente">
+            <div className={s.historyHead}>
+              <span className="caps">Feedback del cliente</span>
+              <button className="btn btn-quiet btn-icon" onClick={() => setFeedbackOpen(false)} aria-label="Cerrar el feedback">×</button>
+            </div>
+            <div className={s.changes}>
+              {suggestions.length === 0 && <p className="muted">No queda nada por aplicar.</p>}
+              {suggestions.map(p => {
+                const now = byLang[p.lang]?.get(p.cue_index)
+                return (
+                  <div key={p.id} className={s.change}>
+                    <div className={s.proposalHead}>
+                      <span className={s.changeWhere}>
+                        <a href={`#cue-${p.cue_index}`}>#{p.cue_index}</a> · {label(p.lang)} · {p.author_name}
+                      </span>
+                      <button className="btn btn-quiet" onClick={() => void discard(p)}>Descartar</button>
+                    </div>
+                    <div className={s.changeText}>
+                      {wordDiff(now ?? '', p.text).map((op, i) =>
+                        op.type === 'eq' ? <span key={i}>{op.val} </span> :
+                        op.type === 'ins' ? <ins key={i} className={s.ins}>{op.val} </ins> :
+                                            <del key={i} className={s.del}>{op.val} </del>,
+                      )}
+                    </div>
+                    {now === undefined
+                      ? <p className={`muted ${s.proposalNote}`}>Esa línea ya no existe: no se aplicará.</p>
+                      : now !== p.base_text && <p className={`muted ${s.proposalNote}`}>La línea ha cambiado desde que la propuso: aplicarla sustituye lo que pone ahora.</p>}
+                  </div>
+                )
+              })}
+            </div>
+            {suggestions.length > 0 && (
+              <div className={s.feedbackFoot}>
+                <button
+                  className="btn btn-primary"
+                  aria-busy={applying || undefined}
+                  disabled={applying || unsaved > 0}
+                  onClick={() => void applyFeedback()}
+                >
+                  Aplicar feedback · {plural(suggestions.length, 'cambio', 'cambios')}
+                </button>
+                <span className="muted">
+                  {unsaved > 0
+                    ? 'Espera a que se guarden tus cambios.'
+                    : `Se guarda como ${nextLabel}${lastMilestone ? '' : ', y lo de ahora como v01'}. Puedes volver atrás desde Versiones.`}
+                </span>
+              </div>
+            )}
+          </aside>
+        )}
+
         {/* History */}
         {historyOpen && (
           <aside className={s.history} aria-label="Versiones">
@@ -517,7 +645,7 @@ export default function ReviewClient(props: ReviewProps) {
                   aria-pressed={picked?.summary.id === v.id}
                   onClick={() => void pick(v)}
                 >
-                  <span className={s.vn}>v{v.version ?? '?'}</span>
+                  <span className={s.vn}>{vLabel(v) ?? '·'}</span>
                   <span className={s.vAuthor}>
                     {v.author_name ?? 'Alguien'}
                     {v.guest_id && <span className="muted"> · cliente</span>}
@@ -532,11 +660,11 @@ export default function ReviewClient(props: ReviewProps) {
               <div className={s.diff}>
                 <div className={s.diffHead}>
                   <span>
-                    v{picked.summary.version ?? '?'} → ahora: {plural(changes.length, 'línea distinta', 'líneas distintas')}
+                    {vLabel(picked.summary) ?? 'Esta versión'} → ahora: {plural(changes.length, 'línea distinta', 'líneas distintas')}
                   </span>
                   {canRestore && (
                     <button className="btn" onClick={() => void restore()}>
-                      Restaurar la v{picked.summary.version ?? '?'}
+                      {vLabel(picked.summary) ? `Restaurar la ${vLabel(picked.summary)}` : 'Restaurar esta versión'}
                     </button>
                   )}
                 </div>

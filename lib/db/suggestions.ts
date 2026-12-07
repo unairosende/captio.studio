@@ -1,0 +1,181 @@
+import { applyTextEdits, readCues, type TextEdit, type Translations } from '../subtitles/data.ts'
+import type { Subtitle } from '../subtitles/types.ts'
+import { isUuid, query, requireOrg, transaction } from './client.ts'
+import { getSequence, type SequenceRow } from './sequences.ts'
+
+/**
+ * What a client proposes through a review link, until the team applies it.
+ *
+ * A guest's correction does not touch the sequence: it waits here, one row per
+ * guest, cue and language, next to what the line said when they proposed it.
+ * The team sees them in the review view and takes them in with «Aplicar
+ * feedback», which writes them all into the sequence in one save and numbers
+ * it — v02, with v01 the sequence before the first round — so going back is
+ * restoring a version, as with any other.
+ *
+ * Proposals point at cue numbers, and lib/db/comments.ts applyAnchorOps moves
+ * them when a cue is split or deleted, in the same transaction as the cues.
+ */
+
+export interface SuggestionRow {
+  id: string
+  lang: string
+  cue_index: number
+  text: string
+  /** What the line said when it was proposed: when it no longer does, the team changed it since. */
+  base_text: string
+  guest_id: string
+  author_name: string
+  updated_at: string
+}
+
+const textOf = (subtitles: Subtitle[], translations: Translations, lang: string, index: number) =>
+  (lang === 'source' ? subtitles : translations[lang])?.find(c => c.index === index)?.text
+
+/**
+ * Record a guest's corrections as proposals, and return every pending one on
+ * the sequence. A line put back the way it was withdraws the proposal; a line
+ * proposed again replaces the guest's earlier proposal for it.
+ *
+ * Throws UnknownCueError, before writing anything, for a cue or language that
+ * is not there — the same check, and the same 400, as a direct edit.
+ */
+export async function proposeEdits(
+  orgId: string,
+  sequenceId: string,
+  guestId: string,
+  edits: TextEdit[],
+): Promise<SuggestionRow[] | null> {
+  const current = await getSequence(orgId, sequenceId)
+  if (!current) return null
+  const { subtitles, translations } = readCues(current.data)
+  applyTextEdits(subtitles, translations, edits)
+
+  await transaction(async run => {
+    for (const e of edits) {
+      await run(
+        `delete from review_suggestions
+          where org_id = $1 and sequence_id = $2 and guest_id = $3 and lang = $4 and cue_index = $5`,
+        [requireOrg(orgId), sequenceId, guestId, e.lang, e.index],
+      )
+      const base = textOf(subtitles, translations, e.lang, e.index) ?? ''
+      if (e.text === base) continue
+      await run(
+        `insert into review_suggestions (org_id, sequence_id, guest_id, lang, cue_index, text, base_text)
+         values ($1, $2, $3, $4, $5, $6, $7)`,
+        [requireOrg(orgId), sequenceId, guestId, e.lang, e.index, e.text, base],
+      )
+    }
+  })
+  return listSuggestions(orgId, sequenceId)
+}
+
+/** Every pending proposal on a sequence, in sheet order, with who made it. */
+export async function listSuggestions(orgId: string, sequenceId: string): Promise<SuggestionRow[]> {
+  return query<SuggestionRow>(
+    `select s.id, s.lang, s.cue_index, s.text, s.base_text, s.guest_id, g.name as author_name, s.updated_at
+       from review_suggestions s
+       join review_guests g on g.id = s.guest_id and g.org_id = s.org_id
+      where s.org_id = $1 and s.sequence_id = $2
+      order by s.cue_index, s.lang, s.updated_at`,
+    [requireOrg(orgId), sequenceId],
+  )
+}
+
+export async function countSuggestions(orgId: string, sequenceId: string): Promise<number> {
+  const rows = await query<{ n: number }>(
+    `select count(*)::int as n from review_suggestions where org_id = $1 and sequence_id = $2`,
+    [requireOrg(orgId), sequenceId],
+  )
+  return rows[0]?.n ?? 0
+}
+
+/** The team says no to one proposal. */
+export async function discardSuggestion(orgId: string, sequenceId: string, id: string): Promise<boolean> {
+  if (!isUuid(id)) return false
+  const rows = await query<{ id: string }>(
+    `delete from review_suggestions where org_id = $1 and sequence_id = $2 and id = $3 returning id`,
+    [requireOrg(orgId), sequenceId, id],
+  )
+  return rows.length > 0
+}
+
+export interface AppliedFeedback {
+  sequence: SequenceRow
+  /** The number the version after it got: 2 for v02. */
+  milestone: number
+  applied: number
+}
+
+/**
+ * «Aplicar feedback»: every pending proposal written into the sequence in one
+ * save, numbered.
+ *
+ * The first time, the sequence as it stood is kept first as v01, so the round
+ * can always be undone by restoring it; the save with the feedback is v02, the
+ * next round v03. Two guests proposing the same line: the later one wins, and
+ * the team saw both in the list before pressing. A proposal for a cue that no
+ * longer exists is dropped with the rest. One arriving while this runs is not
+ * among those read, so it stays pending.
+ *
+ * Null when the sequence is not this organisation's; `applied: 0` with no
+ * version made when there was nothing to apply.
+ */
+export async function applyFeedback(
+  orgId: string,
+  sequenceId: string,
+  userId: string,
+): Promise<AppliedFeedback | null> {
+  return transaction(async run => {
+    // Locked: a save landing between reading the cues and writing them back
+    // would be overwritten without a conflict.
+    const [sequence] = await run<SequenceRow>(
+      `select * from sequences where org_id = $1 and id = $2 for update`,
+      [requireOrg(orgId), sequenceId],
+    )
+    if (!sequence) return null
+
+    const pending = await run<SuggestionRow>(
+      `select s.id, s.lang, s.cue_index, s.text, s.base_text, s.guest_id, g.name as author_name, s.updated_at
+         from review_suggestions s
+         join review_guests g on g.id = s.guest_id and g.org_id = s.org_id
+        where s.org_id = $1 and s.sequence_id = $2
+        order by s.updated_at`,
+      [requireOrg(orgId), sequenceId],
+    )
+    if (!pending.length) return { sequence, milestone: 0, applied: 0 }
+
+    const { subtitles, translations } = readCues(sequence.data)
+    const edits = pending
+      .filter(p => textOf(subtitles, translations, p.lang, p.cue_index) !== undefined)
+      .map(p => ({ lang: p.lang, index: p.cue_index, text: p.text }))
+    const next = applyTextEdits(subtitles, translations, edits)
+
+    const [{ last }] = await run<{ last: number }>(
+      `select coalesce(max(milestone), 0)::int as last from sequence_versions where org_id = $1 and sequence_id = $2`,
+      [requireOrg(orgId), sequenceId],
+    )
+    const snapshot = (milestone: number, note: string) =>
+      run(
+        `insert into sequence_versions (org_id, sequence_id, data, version, created_by, note, milestone)
+         select org_id, id, data, version, $3, $4, $5 from sequences where org_id = $1 and id = $2`,
+        [requireOrg(orgId), sequenceId, userId, note, milestone],
+      )
+    if (last === 0) await snapshot(1, 'Antes del feedback')
+
+    const [updated] = await run<SequenceRow>(
+      `update sequences set data = $3 where org_id = $1 and id = $2 returning *`,
+      [requireOrg(orgId), sequenceId, JSON.stringify({ ...(sequence.data as Record<string, unknown>), ...next })],
+    )
+
+    const milestone = Math.max(last, 1) + 1
+    const names = [...new Set(pending.map(p => p.author_name))].join(', ')
+    await snapshot(milestone, `Feedback aplicado · ${edits.length === 1 ? '1 cambio' : `${edits.length} cambios`} de ${names}`)
+
+    await run(
+      `delete from review_suggestions where org_id = $1 and sequence_id = $2 and id = any($3::uuid[])`,
+      [requireOrg(orgId), sequenceId, pending.map(p => p.id)],
+    )
+    return { sequence: updated, milestone, applied: edits.length }
+  })
+}

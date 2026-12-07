@@ -386,6 +386,8 @@ export interface VersionRow {
   /** The sequence's own counter at the moment of the save — what people call it by. */
   version: number | null
   note: string | null
+  /** v01, v02…: the numbers «Aplicar feedback» gives (lib/db/suggestions.ts). Null for an ordinary save. */
+  milestone: number | null
   /** Who saved: a user, or a client through a review link. */
   created_by: string | null
   guest_id: string | null
@@ -424,8 +426,8 @@ async function recordVersion(
   const userId = by.userId ?? null
   const guestId = by.guestId ?? null
 
-  const recent = await run<Pick<VersionRow, 'id' | 'created_by' | 'guest_id'>>(
-    `select id, created_by, guest_id from sequence_versions
+  const recent = await run<Pick<VersionRow, 'id' | 'created_by' | 'guest_id' | 'milestone'>>(
+    `select id, created_by, guest_id, milestone from sequence_versions
       where org_id = $1 and sequence_id = $2
         and created_at > now() - make_interval(mins => $3)
       order by created_at desc
@@ -435,9 +437,12 @@ async function recordVersion(
 
   // An anonymous save (no user, no guest) never continues a burst: with nobody
   // to compare, "the same person" cannot be asserted.
+  // Nor does one onto a numbered version: v02 is what feedback made, and a save
+  // after it is the next thing, not more of v02.
   const latest = recent[0]
   const sameSaver =
     latest !== undefined &&
+    latest.milestone === null &&
     (userId !== null
       ? latest.created_by === userId && latest.guest_id === null
       : guestId !== null && latest.guest_id === guestId)
@@ -480,13 +485,15 @@ export async function listVersions(
   limit = 50,
 ): Promise<VersionSummary[]> {
   return query<VersionSummary>(
-    `select v.id, v.org_id, v.sequence_id, v.version, v.note, v.created_by, v.guest_id, v.created_at,
+    `select v.id, v.org_id, v.sequence_id, v.version, v.note, v.milestone, v.created_by, v.guest_id, v.created_at,
             coalesce(u."name", g.name) as author_name
        from sequence_versions v
        left join "user" u on u."id" = v.created_by
        left join review_guests g on g.id = v.guest_id and g.org_id = v.org_id
       where v.org_id = $1 and v.sequence_id = $2
-      order by v.created_at desc
+      -- created_at is the transaction's clock: «Aplicar feedback» writes v01 and
+      -- v02 in one, and only the sequence's counter tells them apart.
+      order by v.created_at desc, v.version desc nulls last
       limit $3`,
     [requireOrg(orgId), sequenceId, limit],
   )

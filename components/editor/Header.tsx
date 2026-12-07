@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 
 import Dialog from '@/components/Dialog'
+import { api } from '@/lib/api'
 import { signOut as endSession } from '@/lib/auth/client'
 import { useSubtitleStore } from '@/store/useSubtitleStore'
 
@@ -146,6 +147,19 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
       ? `guardado ${save.savedAt.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}`
       : 'guardado'
 
+  // What clients proposed through a review link and nobody has applied yet: the
+  // way to it is the review view, where «Aplicar feedback» lives.
+  // Kept with the sequence it was counted for, so switching never shows the last one's.
+  const [counted, setCounted] = useState<{ id: string; n: number } | null>(null)
+  useEffect(() => {
+    const id = save.sequenceId
+    if (!id) return
+    let live = true
+    void api<{ count?: number }>(`/api/sequences/${id}/feedback`).then(r => { if (live && r.ok) setCounted({ id, n: r.json.count ?? 0 }) })
+    return () => { live = false }
+  }, [save.sequenceId])
+  const feedback = counted && counted.id === save.sequenceId ? counted.n : 0
+
   return (
     <header className={`topbar ${s.head}`} ref={menusRef}>
       <Link href="/dashboard" className="brand" onNavigate={saveFirst('/dashboard')}>captio</Link>
@@ -190,6 +204,12 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
         <span className={s.saved} data-dirty={save.dirty}>{savedLabel}</span>
         {save.error && <span className="err">{save.error}</span>}
       </div>
+
+      {feedback > 0 && save.sequenceId && (
+        <button className="btn" data-cmd="Ver el feedback del cliente" onClick={() => void leave(`/review/${save.sequenceId}`)}>
+          Feedback del cliente · {feedback}
+        </button>
+      )}
 
       <div className={s.headEnd}>
         <div className={s.anchor}>

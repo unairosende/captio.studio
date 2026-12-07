@@ -6,6 +6,7 @@ import { listComments } from '@/lib/db/comments'
 import { getProject } from '@/lib/db/projects'
 import { getSequence, listVersions } from '@/lib/db/sequences'
 import { sequencePlayback } from '@/lib/storage/playback'
+import { listSuggestions } from '@/lib/db/suggestions'
 import { readCues } from '@/lib/subtitles/data'
 
 /**
@@ -36,11 +37,12 @@ export default async function TeamReviewPage({ params, searchParams }: Props) {
   const sequence = await getSequence(orgId, sequenceId)
   if (!sequence) notFound()
 
-  const [project, comments, versions, playback] = await Promise.all([
+  const [project, comments, versions, playback, suggestions] = await Promise.all([
     getProject(orgId, sequence.project_id),
     listComments(orgId, sequenceId),
     listVersions(orgId, sequenceId),
     sequencePlayback(orgId, sequenceId),
+    listSuggestions(orgId, sequenceId),
   ])
   if (!project) notFound()
 
@@ -64,6 +66,7 @@ export default async function TeamReviewPage({ params, searchParams }: Props) {
       }}
       comments={comments}
       versions={versions}
+      suggestions={suggestions}
       playback={playback}
       focusCue={Number.isInteger(focus) && focus > 0 ? focus : undefined}
     />
