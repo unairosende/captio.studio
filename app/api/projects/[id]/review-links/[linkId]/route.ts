@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
-import { revokeLink } from '@/lib/db/review-links'
+import { sequenceAdminRefusal } from '@/lib/auth/sequence-admin'
+import { authErrorResponse, isAdmin, requireOrgContext } from '@/lib/auth/session'
+import { linkScope, revokeLink } from '@/lib/db/review-links'
 
 /**
  * Revoke a review link.
@@ -24,6 +25,15 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   }
 
   const { id, linkId } = await params
+  // Whoever could hand the link out can take it back: see the POST beside this.
+  const scope = await linkScope(ctx.orgId, id, linkId)
+  if (scope === undefined) return NextResponse.json({ error: 'Link not found' }, { status: 404 })
+  if (scope) {
+    const refused = await sequenceAdminRefusal(ctx, scope, 'retirar su enlace')
+    if (refused) return refused
+  } else if (!isAdmin(ctx)) {
+    return NextResponse.json({ error: 'Solo los administradores del equipo pueden retirar enlaces a todo el proyecto.' }, { status: 403 })
+  }
   const gone = await revokeLink(ctx.orgId, id, linkId)
   if (!gone) return NextResponse.json({ error: 'Link not found' }, { status: 404 })
 

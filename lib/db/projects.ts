@@ -244,9 +244,9 @@ export async function duplicateProject(
 
     await run(
       `insert into sequences (id, org_id, project_id, name, source_lang, target_langs, fps, data,
-                              created_by, billed_seconds, billed_at)
+                              created_by, admin_id, billed_seconds, billed_at)
        select pair.copy, s.org_id, $3, s.name, s.source_lang, s.target_langs, s.fps, s.data,
-              $4, s.billed_seconds, s.billed_at
+              $4, $4, s.billed_seconds, s.billed_at
          from sequences s
          join unnest($5::uuid[], $6::uuid[]) as pair(original, copy) on pair.original = s.id
         where s.org_id = $1 and s.project_id = $2`,

@@ -2,6 +2,7 @@ import { applyTextEdits, readCues, type TextEdit } from '../subtitles/data.ts'
 import { isUuid, query, queryOne, requireOrg, transaction } from './client.ts'
 import { applyAnchorOps, remapAnchorsByTiming, type AnchorOp } from './comments.ts'
 import type { Subtitle } from '../subtitles/types.ts'
+import type { SequenceState } from '../sequence-admin.ts'
 
 /**
  * One subtitle track: cues, their translations, and the timings they share.
@@ -24,6 +25,14 @@ export interface SequenceRow {
   /** Bumped by trigger on every update; the token for optimistic locking. */
   version: number
   created_by: string | null
+  /**
+   * Who administers it: deletes, renames, drops languages, sends, applies the
+   * client's feedback (lib/sequence-admin.ts). Its maker until handed over;
+   * null leaves it to the organisation's owners and admins.
+   */
+  admin_id: string | null
+  /** The administrator's name, read with the row; absent where nothing joined it. */
+  admin_name?: string | null
   created_at: string
   updated_at: string
 }
@@ -53,6 +62,7 @@ const CUE_COUNT = `case
 
 const SUMMARY_COLS =
   `id, org_id, project_id, name, source_lang, target_langs, fps, version, created_by,
+   admin_id, (select u."name" from "user" u where u."id" = admin_id) as admin_name,
    created_at, updated_at,
    ${CUE_COUNT}`
 
@@ -132,10 +142,12 @@ export async function findPortalSequences(orgId: string, file: string): Promise<
 }
 
 export async function getSequence(orgId: string, id: string): Promise<SequenceRow | null> {
-  return queryOne<SequenceRow>(`select * from sequences where org_id = $1 and id = $2`, [
-    requireOrg(orgId),
-    id,
-  ])
+  return queryOne<SequenceRow>(
+    `select s.*, u."name" as admin_name
+       from sequences s left join "user" u on u."id" = s.admin_id
+      where s.org_id = $1 and s.id = $2`,
+    [requireOrg(orgId), id],
+  )
 }
 
 /** The row without its `data`, for callers that need a name and a project rather than the cues. */
@@ -185,8 +197,8 @@ export async function createSequence(
   },
 ): Promise<SequenceRow> {
   const rows = await query<SequenceRow>(
-    `insert into sequences (org_id, project_id, name, source_lang, target_langs, fps, data, created_by)
-     select $1, $2, $3, $4, $5, $6, $7, $8
+    `insert into sequences (org_id, project_id, name, source_lang, target_langs, fps, data, created_by, admin_id)
+     select $1, $2, $3, $4, $5, $6, $7, $8, $8
       where exists (select 1 from projects where id = $2 and org_id = $1)
      returning *`,
     [
@@ -414,6 +426,47 @@ export async function deleteSequence(orgId: string, id: string): Promise<boolean
   return rows.length > 0
 }
 
+/**
+ * What lib/sequence-admin.ts compares a save against, and who administers it —
+ * without the cues, which an autosave would otherwise read back every time.
+ */
+export async function getSequenceState(
+  orgId: string,
+  id: string,
+): Promise<(SequenceState & { admin_id: string | null; admin_name: string | null }) | null> {
+  if (!isUuid(id)) return null
+  return queryOne(
+    `select name, project_id, source_lang, target_langs, fps, admin_id,
+            (select u."name" from "user" u where u."id" = admin_id) as admin_name,
+            data->'settings' as settings,
+            case when jsonb_typeof(data->'translations') = $3
+                 then array(select jsonb_object_keys(data->'translations'))
+                 else '{}'::text[] end as langs
+       from sequences where org_id = $1 and id = $2`,
+    [requireOrg(orgId), id, 'object'],
+  )
+}
+
+/**
+ * Hand the sequence to another member of the same organisation.
+ *
+ * The membership check is inside the UPDATE, so an id from another
+ * organisation, or of somebody who has left, changes nothing and answers
+ * false. Not an edit: the version trigger ignores admin_id, so whoever has the
+ * sequence open keeps saving without a conflict.
+ */
+export async function setSequenceAdmin(orgId: string, id: string, userId: string): Promise<boolean> {
+  if (!isUuid(id)) return false
+  const rows = await query<{ id: string }>(
+    `update sequences set admin_id = $3
+      where org_id = $1 and id = $2
+        and exists (select 1 from member m where m."organizationId" = $1 and m."userId" = $3)
+     returning id`,
+    [requireOrg(orgId), id, userId],
+  )
+  return rows.length > 0
+}
+
 export async function duplicateSequence(
   orgId: string,
   id: string,
@@ -421,8 +474,8 @@ export async function duplicateSequence(
   createdBy?: string | null,
 ): Promise<SequenceRow | null> {
   const rows = await query<SequenceRow>(
-    `insert into sequences (org_id, project_id, name, source_lang, target_langs, fps, data, created_by)
-     select org_id, project_id, $3, source_lang, target_langs, fps, data, $4
+    `insert into sequences (org_id, project_id, name, source_lang, target_langs, fps, data, created_by, admin_id)
+     select org_id, project_id, $3, source_lang, target_langs, fps, data, $4, $4
        from sequences where org_id = $1 and id = $2
      returning *`,
     [requireOrg(orgId), id, name, createdBy ?? null],

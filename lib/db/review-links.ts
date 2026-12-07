@@ -105,6 +105,19 @@ export async function listLinks(orgId: string, projectId: string): Promise<Revie
   )
 }
 
+/**
+ * The sequence a link opens, or null for one that opens the whole project;
+ * undefined when there is no such live link. Who may revoke it depends on which.
+ */
+export async function linkScope(orgId: string, projectId: string, id: string): Promise<string | null | undefined> {
+  if (!isUuid(id) || !isUuid(projectId)) return undefined
+  const row = await queryOne<{ sequence_id: string | null }>(
+    `select sequence_id from review_links where org_id = $1 and project_id = $2 and id = $3 and revoked_at is null`,
+    [requireOrg(orgId), projectId, id],
+  )
+  return row ? row.sequence_id : undefined
+}
+
 /** Revoke rather than delete: the comments made through it keep their provenance. */
 export async function revokeLink(orgId: string, projectId: string, id: string): Promise<boolean> {
   const rows = await query<{ id: string }>(

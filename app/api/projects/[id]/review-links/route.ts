@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
+import { sequenceAdminRefusal } from '@/lib/auth/sequence-admin'
+import { authErrorResponse, isAdmin, requireOrgContext } from '@/lib/auth/session'
 import { createLink, linkForSequence, listLinks } from '@/lib/db/review-links'
 import { UnknownProjectError } from '@/lib/db/sequences'
 
@@ -46,6 +47,15 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const { id } = await params
   const body = await req.json().catch(() => null)
+
+  // A link to one sequence is its administrator's to hand out; one to the whole
+  // project opens sequences other people administer, so it is the organisation's.
+  if (typeof body?.sequenceId === 'string') {
+    const refused = await sequenceAdminRefusal(ctx, body.sequenceId, 'enviarla al cliente')
+    if (refused) return refused
+  } else if (!isAdmin(ctx)) {
+    return NextResponse.json({ error: 'Solo los administradores del equipo pueden crear enlaces a todo el proyecto.' }, { status: 403 })
+  }
 
   try {
     if (typeof body?.sequenceId === 'string') {

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
+import { sequenceAdminRefusal } from '@/lib/auth/sequence-admin'
 import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
 import { discardSuggestion } from '@/lib/db/suggestions'
 
@@ -21,6 +22,8 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   }
 
   const { id, suggestionId } = await params
+  const refused = await sequenceAdminRefusal(ctx, id, 'descartar lo que propone el cliente')
+  if (refused) return refused
   if (!(await discardSuggestion(ctx.orgId, id, suggestionId))) {
     return NextResponse.json({ error: 'Esa propuesta ya no está' }, { status: 404 })
   }

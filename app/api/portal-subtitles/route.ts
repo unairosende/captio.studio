@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
+import { sequenceAdminRefusal } from '@/lib/auth/sequence-admin'
 import { authErrorResponse, requireOrgContext, requireUser } from '@/lib/auth/session'
 import { linkForSequence } from '@/lib/db/review-links'
 import { UnknownProjectError } from '@/lib/db/sequences'
@@ -37,6 +38,12 @@ export async function POST(req: NextRequest) {
 
   const send = readPortalSend(await req.json().catch(() => null))
   if (!send) return NextResponse.json({ error: 'Faltan el vídeo, el idioma o los subtítulos.' }, { status: 400 })
+
+  // Sending is the administrator's. A sequence never saved has nobody else's say to override.
+  if (send.sequence) {
+    const refused = await sequenceAdminRefusal(ctx, send.sequence, 'enviarla al portal')
+    if (refused && refused.status !== 404) return refused
+  }
 
   // A sequence never saved, or deleted meanwhile, sends the subtitles without a review.
   const link = send.sequence

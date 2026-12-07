@@ -87,6 +87,15 @@ misma transacción). Los guardados del mismo autor en 10 minutos se aplastan en
 una. El cliente solo escribe texto por cue (`POST /api/sequences/[id]/edits`);
 la forma del track — cues, timings, idiomas — nunca sale de una petición suya.
 
+**Cada secuencia tiene un administrador** (`sequences.admin_id`, quien la crea
+hasta que la pasa). Solo él — y los owner/admin de la org — borra, renombra,
+quita idiomas, cambia el original o las propiedades, la mueve, restaura una
+versión, la envía al cliente y aplica o descarta su feedback. La regla vive en
+`lib/sequence-admin.ts` y se comprueba **en el servidor**: el autoguardado manda
+nombre e idiomas siempre, así que `adminOnlyChange` compara con lo guardado, no
+con lo que llega; si comparase con la petición, ningún miembro podría guardar
+texto. Cambiar `admin_id` no sube `version`, a propósito.
+
 ## Estilo
 
 El rediseño (dirección B · Consola, disciplina de Linear) es el producto desde

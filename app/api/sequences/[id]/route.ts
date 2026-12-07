@@ -1,12 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
+import { notTheAdmin, sequenceAdminRefusal } from '@/lib/auth/sequence-admin'
 import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
 import { parseAnchorOps } from '@/lib/db/comments'
 import { markSequencePaid } from '@/lib/db/billing'
 import { attachMedia } from '@/lib/db/media'
 import { listProposals } from '@/lib/db/suggestions'
-import { ConflictError, getSequence, updateSequence } from '@/lib/db/sequences'
+import { ConflictError, getSequence, getSequenceState, setSequenceAdmin, updateSequence } from '@/lib/db/sequences'
 import { eraseSequence } from '@/lib/erasure'
+import { adminOnlyChange, canAdminSequence } from '@/lib/sequence-admin'
 import { sequencePlayback } from '@/lib/storage/playback'
 
 /**
@@ -54,20 +56,33 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const { id } = await params
   const body = await req.json().catch(() => null)
 
+  const patch = {
+    name: typeof body?.name === 'string' ? body.name.trim() : undefined,
+    sourceLang: typeof body?.sourceLang === 'string' ? body.sourceLang : undefined,
+    targetLangs: Array.isArray(body?.targetLangs) ? body.targetLangs : undefined,
+    fps: typeof body?.fps === 'number' ? body.fps : undefined,
+    data: body?.data,
+    // Moving it to another project. The target is verified against the same
+    // organisation inside the UPDATE — see lib/db/sequences.ts.
+    projectId: typeof body?.projectId === 'string' ? body.projectId : undefined,
+  }
+  const adminId = typeof body?.adminId === 'string' ? body.adminId : undefined
+
+  // Text is anybody's; the rest of the sequence is its administrator's.
+  const current = await getSequenceState(ctx.orgId, id)
+  if (!current) return NextResponse.json({ error: 'Sequence not found' }, { status: 404 })
+  const what = adminOnlyChange(current, { ...patch, restore: body?.restore === true, adminId })
+  if (what && !canAdminSequence(ctx, current.admin_id)) return notTheAdmin(current.admin_name, what)
+
+  if (adminId !== undefined && !(await setSequenceAdmin(ctx.orgId, id, adminId))) {
+    return NextResponse.json({ error: 'Esa persona no está en el equipo.' }, { status: 400 })
+  }
+
   try {
     const sequence = await updateSequence(
       ctx.orgId,
       id,
-      {
-        name: typeof body?.name === 'string' ? body.name.trim() : undefined,
-        sourceLang: typeof body?.sourceLang === 'string' ? body.sourceLang : undefined,
-        targetLangs: Array.isArray(body?.targetLangs) ? body.targetLangs : undefined,
-        fps: typeof body?.fps === 'number' ? body.fps : undefined,
-        data: body?.data,
-        // Moving it to another project. The target is verified against the same
-        // organisation inside the UPDATE — see lib/db/sequences.ts.
-        projectId: typeof body?.projectId === 'string' ? body.projectId : undefined,
-      },
+      patch,
       {
         // Sent by the editor, which knows which version it opened. Absent means
         // "save regardless" — right for a rename, wrong for cues.
@@ -83,6 +98,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     )
 
     if (!sequence) return NextResponse.json({ error: 'Sequence not found' }, { status: 404 })
+    // Handed over: the editor shows the new name at once.
+    if (adminId !== undefined) return NextResponse.json({ sequence: await getSequence(ctx.orgId, id) })
 
     // Attach the upload this work came from, if the client named one. Two things
     // hang off the link: the sweeper stops treating a real recording as an
@@ -116,9 +133,13 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     return authErrorResponse(err)
   }
 
+  const { id } = await params
+  const refused = await sequenceAdminRefusal(ctx, id, 'borrarla')
+  if (refused) return refused
+
   let gone
   try {
-    gone = await eraseSequence(ctx.orgId, (await params).id)
+    gone = await eraseSequence(ctx.orgId, id)
   } catch (err) {
     // A file refused to delete; the sequence is left whole so this can be retried.
     console.error(err)
