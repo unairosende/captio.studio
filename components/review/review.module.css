@@ -82,7 +82,7 @@
 .pictureNote { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-xs); color: var(--ink-3); }
 
 /* Las columnas las pone la vista: número, tiempos y un idioma por columna. */
-.sheet { flex: 1; min-width: 0; overflow: auto; background: var(--s0); }
+.sheet { flex: 1; min-width: 0; overflow: auto; background: var(--s0); container-type: inline-size; }
 .sheetHead, .row { display: grid; grid-template-columns: var(--cols); }
 .sheetHead {
   position: sticky;
@@ -190,7 +190,41 @@
 .proposalNote { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); }
 .feedbackFoot { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line-2); font-size: var(--fs-sm); }
 
+/* ── Estrecho: un móvil, una tableta de pie, una ventana partida ───────── */
+
+/* Una hoja sin sitio para sus columnas (dos idiomas piden unos 630 px):
+   cada cue es un bloque, número y tiempos arriba y debajo un idioma por
+   línea, que dice cuál es porque ya no hay cabecera encima. */
+@container (max-width: 640px) {
+  .sheetHead, .row { grid-template-columns: auto 1fr; }
+  .sheetHead > .colHead { display: none; }
+  .cell { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); }
+  .cell::before {
+    content: attr(data-lang);
+    display: block;
+    margin-bottom: 2px;
+    font-family: var(--mono);
+    font-size: var(--fs-xs);
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+}
+
+/* El vídeo arriba, a todo el ancho y sin comerse la pantalla; la hoja y los
+   paneles, debajo. */
+@media (max-width: 900px) {
+  .body { flex-direction: column; }
+  .picture { flex: none; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
+  .picture video { max-height: 38vh; }
+  .history { flex: 1 1 0; border-left: 0; border-top: 1px solid var(--line-2); }
+}
+
 @media (max-width: 680px) {
   .main { padding-top: var(--sp-6); }
-  .org { display: none; }
+  /* En la barra de la hoja no caben todos: el invitado ya sabe quién es, los
+     botones no se cortan y el estado encoge con puntos, como las migas. */
+  .org, .who { display: none; }
+  .headEnd { flex: none; }
+  .state { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }

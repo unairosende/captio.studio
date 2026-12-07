@@ -528,6 +528,8 @@ export default function ReviewClient(props: ReviewProps) {
                     <div
                       key={lang}
                       className={s.cell}
+                      // Where the sheet is too narrow for columns, each cell says its language (review.module.css)
+                      data-lang={label(lang)}
                       data-empty={text === undefined || undefined}
                       data-editable={editable || undefined}
                       data-edited={edited.has(cellKey(cue.index, lang)) || undefined}
