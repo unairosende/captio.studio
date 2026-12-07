@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 
+import { DRAFT } from '@/components/comments/CommentThread'
 import CueTable, { type Filter } from '@/components/editor/CueTable'
 import Header from '@/components/editor/Header'
 import Panel from '@/components/editor/Panel'
@@ -192,7 +193,8 @@ export default function TranslateClient({ user, entitlement, project, sequence }
       {/* In the order they sit, left to right, so Tab walks them as they are seen. */}
       <Steps entitlement={entitlement} open={pane} onOpen={setPane} />
       <Panel userId={user.id} open={pane} onOpen={setPane} filter={filter} onFilter={setFilter} />
-      <CueTable userId={user.id} filter={filter} onFilter={setFilter} onImport={() => setPane('import')}
+      <CueTable filter={filter} onFilter={setFilter} onImport={() => setPane('import')}
+        onComment={() => { setPane('comments'); requestAnimationFrame(() => document.querySelector<HTMLInputElement>(DRAFT)?.focus()) }}
         viewer={viewer !== 'folded'} onViewer={() => setViewer(v => (v === 'folded' ? 'open' : 'folded'))} />
       <Viewer mode={viewer} onMode={setViewer} onScreen={setScreen} />
       <div className={s.wave}><Timeline screen={screen} /></div>

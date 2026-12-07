@@ -2,10 +2,12 @@
 
 import { useMemo, useState } from 'react'
 
-import CommentsPanel from '@/components/comments/CommentsPanel'
+import CommentThread from '@/components/comments/CommentThread'
 import { shortLang } from '@/lib/lang'
-import { applyFix, qcFor, qcTrack, wordDiff } from '@/lib/subtitles'
+import { applyFix, qcFor, qcTrack, srtToSec, wordDiff } from '@/lib/subtitles'
+import { seekTo } from '@/lib/timeline/playhead'
 import { termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
+import type { ProjectComment } from '@/types/comment'
 
 import s from './editor.module.css'
 import type { Filter } from './CueTable'
@@ -70,14 +72,13 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
 
   const onCue = cue ? comments.filter(c => c.cue_index === cue.index) : []
   const openOnCue = onCue.filter(c => !c.resolved).length
-  const openAll = useMemo(() => {
-    const m = new Map<number, number>()
-    comments.forEach(c => { if (!c.resolved) m.set(c.cue_index, (m.get(c.cue_index) ?? 0) + 1) })
-    return [...m.entries()].sort((a, b) => a[0] - b[0])
+  // Every comment, one line each, in cue order: what is still open, then what is settled.
+  const [openList, doneList] = useMemo(() => {
+    const sorted = [...comments].sort((a, b) => a.cue_index - b.cue_index || a.created_at.localeCompare(b.created_at))
+    return [sorted.filter(c => !c.resolved), sorted.filter(c => c.resolved)]
   }, [comments])
 
   const [reviseText, setReviseText] = useState('')
-  const [thread, setThread] = useState(false)
 
   /*
    * What moved in Propiedades since the cues were made, so the panel can offer
@@ -113,6 +114,19 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
     select(index)
     document.querySelector(`[data-cue="${index}"]`)?.scrollIntoView({ block: 'nearest' })
   }
+  // A comment in the list goes where its cue is, as pressing the row would:
+  // selected, in view, and under the playhead.
+  const visit = (index: number) => {
+    goTo(index)
+    const at = subtitles.find(c => c.index === index)
+    if (at) seekTo(srtToSec(at.start))
+  }
+  const mention = (c: ProjectComment) => (
+    <button key={c.id} className={s.note} aria-current={selected === c.cue_index} onClick={() => visit(c.cue_index)}>
+      <b data-level="comment">#{c.cue_index}</b>
+      <span className={s.clamp}><strong>{c.author_name ?? 'Alguien'}</strong>{c.guest_id ? ' · cliente' : ''}{c.lang ? ` · ${shortLang(c.lang)}` : ''} · {c.body}</span>
+    </button>
+  )
   const tone = (st?: string) => (st === 'error' ? 'danger' : st === 'warn' ? 'warn' : undefined)
 
   /** What a note's fix would make of its cue, or null when there is nothing to apply. */
@@ -150,18 +164,6 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
 
   return (
     <Sidebar name={section.name} onFold={() => onOpen(null)}>
-      {thread && sequenceId && cue && (
-        <CommentsPanel
-          sequenceId={sequenceId}
-          cueIndex={cue.index}
-          lang={isSource ? null : activeTab}
-          comments={comments}
-          onChange={setComments}
-          isMine={c => c.author_id === userId}
-          onClose={() => setThread(false)}
-        />
-      )}
-
       <div className={s.sideBody}>
         {/* ── Revisar: la revisión, las notas, las correcciones en lote y el cue ── */}
         {open === 'review' && (
@@ -325,26 +327,33 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
             {cue ? (
               <div className={s.section}>
                 <span className="caps"><span>Cue {cue.index}</span><span>{openOnCue ? `${openOnCue} abiertos` : onCue.length ? 'todos resueltos' : 'sin comentarios'}</span></span>
-                {onCue.slice(-3).map(c => (
-                  <div key={c.id} className={s.hint}><b>{c.author_name ?? 'Cliente'}</b> · {c.body}</div>
-                ))}
-                <div><button className="btn" onClick={() => setThread(true)}>{onCue.length ? 'Abrir el hilo' : 'Comentar'}</button></div>
+                <CommentThread
+                  key={cue.index}
+                  sequenceId={sequenceId}
+                  cueIndex={cue.index}
+                  lang={isSource ? null : activeTab}
+                  comments={comments}
+                  onChange={setComments}
+                  isMine={c => c.author_id === userId}
+                />
               </div>
             ) : (
               <div className={s.section}><div className={s.hint}>Elige un cue para ver su hilo o comentarlo.</div></div>
             )}
             <div className={s.section}>
-              <span className="caps"><span>Abiertos</span><span>{openAll.reduce((n, [, k]) => n + k, 0)}</span></span>
-              {openAll.length === 0
+              <span className="caps"><span>Abiertos</span><span>{openList.length}</span></span>
+              {openList.length === 0
                 ? <div className={s.hint}>Ningún comentario abierto.</div>
-                : <div className={s.notes}>
-                    {openAll.map(([index, n]) => (
-                      <button key={index} className={s.note} aria-current={selected === index} onClick={() => goTo(index)}>
-                        <b>#{index}</b><span>{n} {n === 1 ? 'abierto' : 'abiertos'}</span>
-                      </button>
-                    ))}
-                  </div>}
+                : <div className={s.notes}>{openList.map(mention)}</div>}
             </div>
+            {doneList.length > 0 && (
+              <div className={s.section}>
+                <details className={s.fold}>
+                  <summary className="caps"><span>Resueltos</span><span>{doneList.length}</span></summary>
+                  <div className={s.notes}>{doneList.map(mention)}</div>
+                </details>
+              </div>
+            )}
           </>
         ))}
       </div>

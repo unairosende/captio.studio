@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
-import CommentsPanel from '@/components/comments/CommentsPanel'
 import { shortLang } from '@/lib/lang'
 import { cueCps, nameFixed, qcFor, srtToSec, type Substitution } from '@/lib/subtitles'
 import { playheadSeconds, seekTo } from '@/lib/timeline/playhead'
@@ -18,11 +17,12 @@ import { sourceLabel } from './useJobs'
 export type Filter = 'warn' | 'error' | 'noted' | null
 
 interface Props {
-  userId: string
   filter: Filter
   onFilter: (f: Filter) => void
   /** The table is empty and somebody wants the first step's other options. */
   onImport: () => void
+  /** «Comentar» on a cue, once it is selected: Comentarios opens on it, ready to write. */
+  onComment: () => void
   /** Whether the viewer on the right is showing; the toolbar carries its switch. */
   viewer: boolean
   onViewer: () => void
@@ -45,10 +45,10 @@ interface Editing { index: number; col: Col; caret: number }
  * reading speed, red past it — and the selected row is neutral, so the two
  * can never be confused.
  */
-export default function CueTable({ userId, filter, onFilter, onImport, viewer, onViewer }: Props) {
+export default function CueTable({ filter, onFilter, onImport, onComment, viewer, onViewer }: Props) {
   const {
     subtitles, translations, activeTab, viewMode, settings, srcLang, glossary, client, org, comments, reviewNotes, translateJob, sequenceId,
-    selected, select, switchToTab, closeTab, setViewMode, updateSubtitle, updateSource, pushUndo, splitSubtitle, deleteSubtitle, setComments,
+    selected, select, switchToTab, closeTab, setViewMode, updateSubtitle, updateSource, pushUndo, splitSubtitle, deleteSubtitle,
   } = useSubtitleStore()
 
   const qc = useMemo(() => qcFor(settings), [settings])
@@ -180,7 +180,6 @@ export default function CueTable({ userId, filter, onFilter, onImport, viewer, o
   /* ── The cue's own actions: a menu where it was pressed, and ⌘K ─────────── */
 
   const [ctx, setCtx] = useState<{ x: number; y: number; index: number } | null>(null)
-  const [thread, setThread] = useState<number | null>(null)
 
   const ctxRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -206,7 +205,7 @@ export default function CueTable({ userId, filter, onFilter, onImport, viewer, o
     return () => { window.removeEventListener('pointerdown', shut); window.removeEventListener('keydown', onKey); window.removeEventListener('scroll', shut, true) }
   }, [ctx])
 
-  function comment(index: number) { if (sequenceId) setThread(index) }
+  function comment(index: number) { if (sequenceId) { select(index); onComment() } }
   /**
    * The row that has just taken a place: the one born of a split, or the one
    * that moved up when the cue above it was deleted. Every row below either
@@ -324,18 +323,6 @@ export default function CueTable({ userId, filter, onFilter, onImport, viewer, o
 
   return (
     <div className={s.main}>
-      {thread !== null && sequenceId && (
-        <CommentsPanel
-          sequenceId={sequenceId}
-          cueIndex={thread}
-          lang={activeTab === 'source' ? null : activeTab}
-          comments={comments}
-          onChange={setComments}
-          isMine={c => c.author_id === userId}
-          onClose={() => setThread(null)}
-        />
-      )}
-
       <div className={s.toolbar}>
         <span><b>{filter ? `${shown.length} de ${subtitles.length}` : subtitles.length}</b> cues</span>
         {warns > 0 && <button className={s.count} data-tone="warn" aria-pressed={filter === 'warn'} onClick={() => onFilter(filter === 'warn' ? null : 'warn')}>{warns} avisos</button>}

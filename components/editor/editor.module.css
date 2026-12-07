@@ -380,6 +380,17 @@
 .note[aria-current="true"] { background: var(--select); color: var(--ink); }
 .note b { font-family: var(--mono); font-weight: 500; color: var(--warn); flex: none; }
 .note b[data-level="error"] { color: var(--danger); }
+/* Un comentario no es un aviso: su número, sin color. */
+.note b[data-level="comment"] { color: var(--ink-3); }
+/* Lo que dice, en dos líneas como mucho: el hilo entero está arriba. */
+.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* Lo plegado, como los resueltos: se abre por su título. */
+.fold > summary { cursor: pointer; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary > span:first-child::before { content: "▸ "; }
+.fold[open] > summary { margin-bottom: var(--sp-2); }
+.fold[open] > summary > span:first-child::before { content: "▾ "; }
 
 .original { white-space: pre-wrap; word-break: break-word; line-height: 1.5; color: var(--ink-2); }
 
