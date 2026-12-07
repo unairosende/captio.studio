@@ -30,7 +30,10 @@ export function parseCsvRows(text: string): string[][] {
 }
 
 export function parseSrt(text: string, fps: number = DEFAULT_FPS): Subtitle[] {
+  // Windows line ends (Subtitle Edit's default) would leave a \r in every line,
+  // counted by the QC as a character: 42 letters flagged as 43/42.
   return text
+    .replace(/\r\n?/g, '\n')
     .trim()
     .split(/\n\s*\n/)
     .map(block => {

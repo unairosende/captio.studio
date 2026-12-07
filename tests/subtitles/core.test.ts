@@ -69,6 +69,12 @@ describe('timecode', () => {
     assert.equal(normalizeTc('00:00:01.480'), '00:00:01,480')
   })
 
+  it('carries frames past a second into the seconds instead of printing them', () => {
+    // `,50` at 25 fps is two seconds of frames; glued on it read `00:00:01,2000`.
+    assert.equal(normalizeTc('00:00:01,50'), '00:00:03,000')
+    assert.equal(normalizeTc('00:59:59:30'), '01:00:00,200')
+  })
+
   it('expands MM:SS timecodes to a full hour field', () => {
     assert.equal(normalizeTc('01:30,500'), '00:01:30,500')
   })
@@ -108,6 +114,13 @@ con dos líneas
     assert.equal(subs[0].text, 'Primera línea')
     assert.equal(subs[1].text, 'Segunda\ncon dos líneas')
     assert.equal(subs[1].start, '00:00:04,000')
+  })
+
+  it('reads a file with Windows line ends as if it had none', () => {
+    const subs = parseSrt(srt.replace(/\n/g, '\r\n'))
+    // A \r left in the text is a character the QC counts against the line.
+    assert.equal(subs[1].text, 'Segunda\ncon dos líneas')
+    assert.equal(subs.length, 2)
   })
 
   it('drops blocks with no text', () => {

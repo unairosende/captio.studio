@@ -62,23 +62,20 @@ export function srtToSec(srt: string | null | undefined): number {
 export function normalizeTc(input: string | null | undefined, fps: number = DEFAULT_FPS): string {
   const s = (input ?? '').trim()
 
+  // Summed and written out again rather than glued: frames past a second's
+  // worth (`,50` at 25 fps) must carry into the seconds, not print `,2000`.
   const hms = s.match(/^(\d{1,2}):(\d{2}):(\d{2})[,.:"](\d{2,3})$/)
-  if (hms) {
-    const sub = hms[4]
-    const ms = sub.length === 2 ? Math.round((+sub * 1000) / fps) : +sub
-    return `${pad(+hms[1])}:${pad(+hms[2])}:${pad(+hms[3])},${String(ms).padStart(3, '0')}`
-  }
+  if (hms) return msToTc((+hms[1] * 3600 + +hms[2] * 60 + +hms[3]) * 1000 + subMs(hms[4], fps))
 
   const mmss = s.match(/^(\d{1,2}):(\d{2})[,.:"](\d{2,3})$/)
-  if (mmss) {
-    const sub = mmss[3]
-    const ms = sub.length === 2 ? Math.round((+sub * 1000) / fps) : +sub
-    return `00:${pad(+mmss[1])}:${pad(+mmss[2])},${String(ms).padStart(3, '0')}`
-  }
+  if (mmss) return msToTc((+mmss[1] * 60 + +mmss[2]) * 1000 + subMs(mmss[3], fps))
 
   // Unrecognised shape: at least make the decimal mark SRT-flavoured.
   return s.replace('.', ',')
 }
+
+/** The part after the seconds, in milliseconds: two digits are frames, three are milliseconds. */
+const subMs = (sub: string, fps: number) => (sub.length === 2 ? Math.round((+sub * 1000) / fps) : +sub)
 
 /** Timecode exactly between two cues, used when splitting. */
 export function midTimecode(start: string, end: string): string {
