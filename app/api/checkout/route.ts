@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
 import { authErrorResponse, isAdmin, requireOrgContext, requireUser } from '@/lib/auth/session'
-import { latestSubscription } from '@/lib/db/billing'
+import { getStripeCustomerId, keepStripeCustomer, latestSubscription } from '@/lib/db/billing'
 import { PLANS } from '@/lib/plans'
 import { getStripe } from '@/lib/stripe'
 
@@ -55,8 +55,10 @@ export async function POST(req: NextRequest) {
   const stripe = getStripe()
 
   // Any status will do: a cancelled subscription still names the customer, and
-  // a second customer would split the billing history and the saved card.
-  let customerId = current?.stripe_customer_id ?? null
+  // a second customer would split the billing history and the saved card. So
+  // does a checkout abandoned before any subscription existed: its customer is
+  // kept from the moment it is made.
+  let customerId = await getStripeCustomerId(ctx.orgId)
   if (!customerId) {
     // Whoever is paying, so checkout does not ask for an address we already have
     // and the invoices reach somebody; they can change it later in the portal.
@@ -65,7 +67,9 @@ export async function POST(req: NextRequest) {
       email,
       metadata: { org_id: ctx.orgId },
     })
-    customerId = customer.id
+    customerId = await keepStripeCustomer(ctx.orgId, customer.id)
+    // A second click won the race and its customer was kept; this one is empty.
+    if (customerId !== customer.id) await stripe.customers.del(customer.id).catch(() => {})
   }
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? ''

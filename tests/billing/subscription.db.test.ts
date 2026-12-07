@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
 
-import { latestSubscription, upsertSubscription } from '../../lib/db/billing.ts'
+import { getStripeCustomerId, keepStripeCustomer, latestSubscription, upsertSubscription } from '../../lib/db/billing.ts'
 import { db, query } from '../../lib/db/client.ts'
 import { requireDisposableDatabase } from '../support/disposable-db.ts'
 
@@ -56,3 +56,19 @@ describe('the subscription a webhook records', { skip: !HAS_DB && 'DATABASE_URL 
     assert.equal(row?.plan, 'studio')
   })
 })
+
+describe('the Stripe customer of an organisation', { skip: !HAS_DB && 'DATABASE_URL not set' }, () => {
+  it('is kept from the first checkout, and a second one gets the first', async () => {
+    const mine = `test_org_${randomBytes(6).toString('hex')}`
+    await query('insert into "organization" ("id", "name", "slug", "createdAt") values ($1, $2, $3, now())', [mine, 'Otra', mine])
+    try {
+      assert.equal(await getStripeCustomerId(mine), null)
+      assert.equal(await keepStripeCustomer(mine, 'cus_first'), 'cus_first')
+      assert.equal(await keepStripeCustomer(mine, 'cus_second'), 'cus_first', 'an abandoned checkout leaves its customer for the next')
+      assert.equal(await getStripeCustomerId(mine), 'cus_first')
+    } finally {
+      await query('delete from "organization" where id = $1', [mine])
+    }
+  })
+})
+

@@ -51,17 +51,32 @@ export async function latestSubscription(orgId: string): Promise<SubscriptionRow
  *
  * Deliberately ignores status: a cancelled subscription still identifies the
  * customer, and creating a second Stripe customer for the same organisation
- * splits its billing history and its saved payment methods in two.
+ * splits its billing history and its saved payment methods in two. Failing a
+ * subscription, the one its first checkout made (keepStripeCustomer).
  */
 export async function getStripeCustomerId(orgId: string): Promise<string | null> {
-  const row = await queryOne<{ stripe_customer_id: string }>(
-    `select stripe_customer_id from subscriptions
-      where org_id = $1
-      order by created_at desc
-      limit 1`,
+  const row = await queryOne<{ stripe_customer_id: string | null }>(
+    `select coalesce(
+       (select stripe_customer_id from subscriptions where org_id = $1 order by created_at desc limit 1),
+       (select stripe_customer_id from billing_customers where org_id = $1)
+     ) as stripe_customer_id`,
     [requireOrg(orgId)],
   )
   return row?.stripe_customer_id ?? null
+}
+
+/**
+ * Remember the customer a checkout just created, and return the one to use:
+ * this one, or the one another checkout of the same organisation kept first.
+ */
+export async function keepStripeCustomer(orgId: string, customerId: string): Promise<string> {
+  const [row] = await query<{ stripe_customer_id: string }>(
+    `insert into billing_customers (org_id, stripe_customer_id) values ($1, $2)
+     on conflict (org_id) do update set org_id = excluded.org_id
+     returning stripe_customer_id`,
+    [requireOrg(orgId), customerId],
+  )
+  return row.stripe_customer_id
 }
 
 /**
