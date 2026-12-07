@@ -6,7 +6,7 @@ import type { GlossaryEntry } from '@/lib/ai/prompt'
 import { api, send } from '@/lib/api'
 import { readSettings } from '@/lib/subtitles'
 import { changedSince, reopened, type Sent, useSubtitleStore } from '@/store/useSubtitleStore'
-import type { ProjectComment } from '@/types/comment'
+import type { ProjectComment, Proposal } from '@/types/comment'
 import type { Playback } from '@/types/media'
 import type { Subtitle, TranslationStore } from '@/types/subtitle'
 
@@ -40,7 +40,7 @@ interface Saved {
 export function useSave() {
   const {
     glossary, projectId, projectName, sequenceId, dirty,
-    openSequence, markSaved, newSequence, setComments,
+    openSequence, markSaved, newSequence, setComments, setProposals,
   } = useSubtitleStore()
 
   const flying = useRef(false)
@@ -146,7 +146,7 @@ export function useSave() {
   async function load(id: string) {
     setBusy(true)
     setError(null)
-    const r = await api<{ sequence: Saved; playback?: Playback | null }>(`/api/sequences/${id}`)
+    const r = await api<{ sequence: Saved; playback?: Playback | null; proposals?: Proposal[] }>(`/api/sequences/${id}`)
     setBusy(false)
     if (!r.ok) { setError(r.error); return }
 
@@ -164,6 +164,8 @@ export function useSave() {
       settings: readSettings((s.data as { settings?: unknown } | undefined)?.settings),
       srcLang: s.source_lang,
     })
+    // openSequence emptied them; the page seeds them on first open, this on every switch.
+    setProposals(r.json.proposals ?? [])
     setConflict(false)
     const notes = await api<{ comments?: ProjectComment[] }>(`/api/sequences/${id}/comments`)
     setComments(notes.ok ? notes.json.comments ?? [] : [])

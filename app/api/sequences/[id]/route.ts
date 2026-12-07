@@ -4,6 +4,7 @@ import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
 import { parseAnchorOps } from '@/lib/db/comments'
 import { markSequencePaid } from '@/lib/db/billing'
 import { attachMedia } from '@/lib/db/media'
+import { listProposals } from '@/lib/db/suggestions'
 import { ConflictError, getSequence, updateSequence } from '@/lib/db/sequences'
 import { eraseSequence } from '@/lib/erasure'
 import { sequencePlayback } from '@/lib/storage/playback'
@@ -32,9 +33,14 @@ export async function GET(_req: NextRequest, { params }: Params) {
   const sequence = await getSequence(ctx.orgId, (await params).id)
   if (!sequence) return NextResponse.json({ error: 'Sequence not found' }, { status: 404 })
 
-  // With the upload it plays back, signed here: the page that first opened the
-  // editor did the same, and switching sequences should not lose the picture.
-  return NextResponse.json({ sequence, playback: await sequencePlayback(ctx.orgId, sequence.id) })
+  // With the upload it plays back, signed here, and the client's proposals: the
+  // page that first opened the editor did the same, and switching sequences
+  // should lose neither the picture nor the orange cells.
+  const [playback, proposals] = await Promise.all([
+    sequencePlayback(ctx.orgId, sequence.id),
+    listProposals(ctx.orgId, sequence.id),
+  ])
+  return NextResponse.json({ sequence, playback, proposals })
 }
 
 export async function PATCH(req: NextRequest, { params }: Params) {
