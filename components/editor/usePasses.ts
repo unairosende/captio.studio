@@ -2,7 +2,7 @@
 
 import type { ReviewNote } from '@/lib/ai/prompt'
 import { charStatus, qcFor, reflowText } from '@/lib/subtitles'
-import { reopened, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
+import { renumberedSince, reopened, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 
 import { must } from '@/lib/api'
 
@@ -24,7 +24,19 @@ function onScreen(s: Store) {
     lang: original ? (s.srcLang === 'Auto-detect' ? 'their original language' : s.srcLang) : lang,
     /** Where a cue's original is, for meaning; nothing when the track is the original. */
     sourceOf: (index: number) => (original ? undefined : s.subtitles.find(o => o.index === index)?.text ?? ''),
-    write: (index: number, text: string) => (original ? s.updateSource(index, text) : s.updateSubtitle(lang, index, text)),
+    /**
+     * Write a model's answer over the text it was sent — only if that text is
+     * still there. The answer arrives minutes later: a cue corrected by hand
+     * meanwhile keeps the correction, and after a split, number 40 holding
+     * another cue's words is left alone.
+     */
+    write: (index: number, sent: string, text: string) => {
+      const now = useSubtitleStore.getState()
+      const track = original ? now.subtitles : now.translations[lang]
+      if (track?.find(c => c.index === index)?.text !== sent) return
+      if (original) s.updateSource(index, text)
+      else s.updateSubtitle(lang, index, text)
+    },
   }
 }
 
@@ -56,7 +68,7 @@ export function usePasses() {
       s.pushUndo()
       toFix.forEach(c => {
         const reflowed = reflowText(c.text, qc.maxChars, qc.maxLines)
-        if (reflowed !== c.text) write(c.index, reflowed)
+        if (reflowed !== c.text) write(c.index, c.text, reflowed)
       })
       return
     }
@@ -84,7 +96,7 @@ export function usePasses() {
         if (data.error) throw new Error(data.error)
         const parsed = data.translations as string[]
         if (reopened(s.epoch)) break
-        batch.forEach((c, j) => { if (parsed[j]) write(c.index, parsed[j]) })
+        batch.forEach((c, j) => { if (parsed[j]) write(c.index, c.text, parsed[j]) })
         s.setTranslateJob({ progress: Math.round((i + batch.length) / toFix.length * 100) })
       } catch { break }
     }
@@ -136,7 +148,7 @@ export function usePasses() {
         if (data.error) throw new Error(data.error)
         const parsed = data.translations as string[]
         if (reopened(s.epoch)) break
-        batch.forEach((c, j) => { if (parsed[j] && parsed[j] !== c.text) write(c.index, parsed[j]) })
+        batch.forEach((c, j) => { if (parsed[j] && parsed[j] !== c.text) write(c.index, c.text, parsed[j]) })
         s.setTranslateJob({
           progress: Math.round((i + batch.length) / subs.length * 100),
           message: `Corrigiendo… ${Math.min(i + BATCH, subs.length)}/${subs.length}`,
@@ -207,6 +219,12 @@ export function usePasses() {
     // the pass on clean work wondering whether it had run at all.
     // Notes about the sequence that was left say nothing about the one open now.
     if (reopened(s.epoch)) { s.setReviewJob({ running: false, message: '', progress: 0, error: null }); spent(); return }
+    // Notes name cues by number; after a split they would point one cue off.
+    if (renumberedSince(s.renumbered)) {
+      s.setReviewJob({ running: false, message: '', progress: 0, error: 'Los cues cambiaron de número durante la revisión; vuelve a lanzarla.' })
+      spent()
+      return
+    }
     s.setReviewNotes(activeTab, found)
     s.setReviewJob({
       running: false,
@@ -255,6 +273,11 @@ export function usePasses() {
       }
     }
     if (reopened(s.epoch)) { s.setBackTranslateJob({ running: false, message: '', progress: 0, error: null }); spent(); return }
+    if (renumberedSince(s.renumbered)) {
+      s.setBackTranslateJob({ running: false, message: '', progress: 0, error: 'Los cues cambiaron de número durante la retrotraducción; vuelve a lanzarla.' })
+      spent()
+      return
+    }
     s.setBackTranslation(lang, result)
     s.setBackTranslateJob({ running: false, message: 'Listo', progress: 100, error: null })
     spent()

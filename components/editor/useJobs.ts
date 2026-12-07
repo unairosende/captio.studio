@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 
-import { reopened, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
+import { renumberedSince, reopened, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 import { api, must } from '@/lib/api'
 import { decodeAudio } from '@/lib/audio/decode'
 import { langLabel, resolveLanguage } from '@/lib/lang'
@@ -108,7 +108,7 @@ export function useTranslate() {
   const spent = useSpent()
 
   async function start(lang: string) {
-    const { subtitles, srcLang, settings, sequenceId, projectId, setTranslateJob, setTranslation, epoch } =
+    const { subtitles, srcLang, settings, sequenceId, projectId, setTranslateJob, setTranslation, pushUndo, epoch, renumbered } =
       useSubtitleStore.getState()
     const glossary = termsInForce(useSubtitleStore.getState())
     if (!lang || !subtitles.length) return
@@ -203,8 +203,22 @@ export function useTranslate() {
     }
 
     if (reopened(epoch)) return abandoned()
-    const result = subtitles.map(s => translated.get(s.index) ?? s)
+    // Translated by number. Once a split or a deletion has moved the numbers,
+    // every line below it would land under the wrong cue.
+    if (renumberedSince(renumbered)) {
+      setTranslateJob({ running: false, progress: 0, message: '', error: 'Se partieron o borraron cues durante la traducción; vuelve a traducir.' })
+      spent()
+      return
+    }
+    // On the track as it stands now, so a cue retimed meanwhile keeps its new timing.
+    const result = useSubtitleStore.getState().subtitles.map(s => {
+      const t = translated.get(s.index)
+      return t ? { ...s, text: t.text, machine: t.machine } : s
+    })
     const recalled = subtitles.length - todo.length
+    // Its own undo step. Without one, ⌘Z on a typo corrected meanwhile took the
+    // language with it, and the autosave kept the track that way.
+    pushUndo()
     setTranslation(lang, result)
     setTranslateJob({
       running: false,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { reopened, useSubtitleStore } from '../../store/useSubtitleStore.ts'
+import { renumberedSince, reopened, useSubtitleStore } from '../../store/useSubtitleStore.ts'
 
 /**
  * A save or a job that comes back after another sequence was opened must not
@@ -29,5 +29,31 @@ describe('which opening of a sequence this is', () => {
 
     store().newSequence({ id: 'p', name: 'P' })
     assert.equal(reopened(opened), true)
+  })
+})
+
+describe('whether cue numbers moved under a job', () => {
+  const cue = (index: number, at: number, text: string) => ({
+    index, start: `00:00:0${at},000`, end: `00:00:0${at + 1},000`, text,
+  })
+
+  it('moves on when a split or a deletion renumbers, and back again with undo', () => {
+    store().openSequence({
+      id: 'b', name: 'B', version: 1, projectId: 'p', projectName: 'P',
+      subtitles: [cue(1, 1, 'uno dos'), cue(2, 3, 'tres')], translations: {},
+    })
+    const start = store().renumbered
+
+    // Text and timing keep every number where it was.
+    store().updateSource(2, 'cuatro')
+    store().retimeSubtitle(2, '00:00:03,500', '00:00:04,000')
+    assert.equal(renumberedSince(start), false)
+
+    store().splitSubtitle(1, 1.5)
+    const split = store().renumbered
+    assert.equal(renumberedSince(start), true)
+
+    store().undo()
+    assert.equal(renumberedSince(split), true, 'taking a split back moves the numbers too')
   })
 })

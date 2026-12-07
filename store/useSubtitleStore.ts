@@ -248,6 +248,12 @@ interface AppState {
    * open — its id and version included, so the next autosave overwrites it.
    */
   epoch: number
+  /**
+   * Bumped whenever cue numbers move: a split, a deletion, undoing or redoing
+   * one, a file loaded over the track. A job that writes by cue number notes
+   * it when it starts; if it changed, number 40 is no longer the cue it read.
+   */
+  renumbered: number
 
   /**
    * The notes on the open sequence, as last read from the server.
@@ -397,6 +403,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
   sequenceVersion: null,
   dirty: false,
   epoch: 0,
+  renumbered: 0,
   comments: [],
   anchorOps: [],
 
@@ -486,7 +493,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
   // existing notes then point at whatever cue now holds their old number. Worth
   // solving if importing over a commented project turns out to be something
   // people do.
-  loadSubtitles: subs => set({
+  loadSubtitles: subs => set(s => ({
     subtitles: subs,
     translations: {},
     backTranslations: {},
@@ -496,8 +503,9 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     past: [],
     future: [],
     anchorOps: [],
+    renumbered: s.renumbered + 1,
     dirty: true,
-  }),
+  })),
 
   clearAll: () => set({
     subtitles: [],
@@ -552,7 +560,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       // Taking back a split has to take back the renumbering with it, or the
       // comments stay one line below where they belong.
       ...(back
-        ? { comments: reanchor(s.comments, back), anchorOps: [...s.anchorOps, back] }
+        ? { comments: reanchor(s.comments, back), anchorOps: [...s.anchorOps, back], renumbered: s.renumbered + 1 }
         : {}),
       // Undoing back to the saved state still counts as unsaved: the store
       // does not know which snapshot the database holds, and claiming "saved"
@@ -570,7 +578,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       future: s.future.slice(0, -1),
       past: [...s.past, { ...snapshot(s), edit: next.edit }],
       ...(again
-        ? { comments: reanchor(s.comments, again), anchorOps: [...s.anchorOps, again] }
+        ? { comments: reanchor(s.comments, again), anchorOps: [...s.anchorOps, again], renumbered: s.renumbered + 1 }
         : {}),
       dirty: true,
     }
@@ -607,6 +615,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       ...structural(s, subs => splitCue(subs, index, atSec)),
       comments: reanchor(s.comments, edit.op),
       anchorOps: [...s.anchorOps, edit.op],
+      renumbered: s.renumbered + 1,
     }))
   },
 
@@ -617,6 +626,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       ...structural(s, subs => deleteCue(subs, index)),
       comments: reanchor(s.comments, edit.op),
       anchorOps: [...s.anchorOps, edit.op],
+      renumbered: s.renumbered + 1,
     }))
   },
 
@@ -689,3 +699,6 @@ export const termsInForce = (s: Pick<AppState, 'glossary' | 'client' | 'org'>): 
 
 /** Whether another sequence has been opened since `epoch` was read: a job's answer is then not for this one. */
 export const reopened = (epoch: number): boolean => useSubtitleStore.getState().epoch !== epoch
+
+/** Whether cue numbers have moved since `renumbered` was read: a job's answer by number is then misplaced. */
+export const renumberedSince = (renumbered: number): boolean => useSubtitleStore.getState().renumbered !== renumbered
