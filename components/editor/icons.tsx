@@ -88,8 +88,3 @@ export const MaximizeIcon = () => (
 export const RestoreIcon = () => (
   <Svg><path d="M13.5 2.5l-4 4M9.5 3v3.5H13M2.5 13.5l4-4M3 9.5h3.5V13" /></Svg>
 )
-
-/** Down: a menu hangs from here. */
-export const ChevronIcon = () => (
-  <Svg width="12" height="12"><path d="M4 6l4 4 4-4" /></Svg>
-)

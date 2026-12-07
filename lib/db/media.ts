@@ -70,13 +70,6 @@ export async function getMedia(orgId: string, id: string): Promise<MediaRow | nu
   ])
 }
 
-export async function listSequenceMedia(orgId: string, sequenceId: string): Promise<MediaRow[]> {
-  return query<MediaRow>(
-    `select * from media where org_id = $1 and sequence_id = $2 order by created_at desc`,
-    [requireOrg(orgId), sequenceId],
-  )
-}
-
 /**
  * The upload a sequence plays back: the newest one whose type is known.
  *
@@ -105,15 +98,6 @@ export async function playableMediaInProject(orgId: string, projectId: string): 
       order by m.sequence_id, m.created_at desc`,
     [requireOrg(orgId), projectId],
   )
-}
-
-export async function deleteMedia(orgId: string, id: string): Promise<string | null> {
-  const rows = await query<{ storage_key: string }>(
-    `delete from media where org_id = $1 and id = $2 returning storage_key`,
-    [requireOrg(orgId), id],
-  )
-  // Caller must delete the object too; the row going away does not free the bytes.
-  return rows[0]?.storage_key ?? null
 }
 
 /**

@@ -122,7 +122,7 @@ Valores puestos por defecto, que se pueden cambiar antes de publicar:
 Comprobado en el código el 2026-11-20, no supuesto:
 
 - Ni analítica, ni telemetría, ni grabación de sesiones, ni publicidad, ni servicio
-  de errores. Las dependencias son solo `@stripe/stripe-js`, `better-auth`, `next`,
+  de errores. Las dependencias son solo `better-auth`, `next`,
   `pg`, `react`, `react-dom`, `resend`, `stripe` y `zustand`.
 - La fuente Inter la sirve Next desde nuestro dominio; ninguna IP de un visitante
   llega a un CDN de fuentes.

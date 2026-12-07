@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
 import CommentsPanel from '@/components/comments/CommentsPanel'
+import { shortLang } from '@/lib/lang'
 import { cueCps, nameFixed, qcFor, qcTrack, srtToSec, type Substitution } from '@/lib/subtitles'
 import { playheadSeconds, seekTo } from '@/lib/timeline/playhead'
 import { termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
@@ -12,7 +13,7 @@ import s from './editor.module.css'
 import { PanelRightIcon } from './icons'
 import Intake from './Intake'
 import RespellOffer from './RespellOffer'
-import { langCode, sourceLabel } from './useJobs'
+import { sourceLabel } from './useJobs'
 
 export type Filter = 'warn' | 'error' | 'noted' | null
 
@@ -281,7 +282,7 @@ export default function CueTable({ userId, filter, onFilter, onImport, viewer, o
   if (!subtitles.length) return <Intake onMore={onImport} />
 
   const srcLabel = sourceLabel(srcLang)
-  const label = (col: Col) => (col === 'source' ? srcLabel : langCode(col))
+  const label = (col: Col) => (col === 'source' ? srcLabel : shortLang(col))
   const tone = (st?: string) => (st === 'error' ? 'danger' : st === 'warn' ? 'warn' : undefined)
   /** The worst thing the check found in a language, for its tab. */
   const worst = (col: Col) => {
@@ -297,7 +298,7 @@ export default function CueTable({ userId, filter, onFilter, onImport, viewer, o
 
   /** A language's tab: its name, what the check found, and the way to drop it. */
   const tab = (col: Col) => {
-    const busy = col !== 'source' && translateJob.running && translateJob.message.includes(langCode(col))
+    const busy = col !== 'source' && translateJob.running && translateJob.message.includes(shortLang(col))
     if (compare && folded.has(col)) {
       return (
         <button key={col} className="tab" data-folded="" aria-label={`Desplegar ${label(col)}`} title={`Desplegar ${label(col)}`} onClick={() => unfold(col)}>

@@ -31,10 +31,6 @@ export async function getLiveSubscription(orgId: string): Promise<SubscriptionRo
   )
 }
 
-export async function hasActiveSubscription(orgId: string): Promise<boolean> {
-  return (await getLiveSubscription(orgId)) !== null
-}
-
 /**
  * The most recent subscription of any status.
  *

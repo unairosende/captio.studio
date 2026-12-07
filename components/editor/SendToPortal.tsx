@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { send } from '@/lib/api'
-import { resolveLanguage } from '@/lib/lang'
+import { resolveLanguage, shortLang } from '@/lib/lang'
 import type { PortalReply } from '@/lib/portalSend'
 import { useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
-import { langCode, tabText } from './useJobs'
+import { tabText } from './useJobs'
 
 /**
  * «Enviar al portal», in Entregar: the tab on screen, as the file Exportar
@@ -40,7 +40,7 @@ export default function SendToPortal() {
 
   const lang = activeTab === 'source' ? srcLang : activeTab
   const idioma = resolveLanguage(lang)?.code.toLowerCase() ?? null
-  const label = activeTab === 'source' ? 'el original' : langCode(activeTab)
+  const label = activeTab === 'source' ? 'el original' : shortLang(activeTab)
   const cues = activeTab === 'source' ? subtitles : translations[activeTab]
 
   const go = async () => {

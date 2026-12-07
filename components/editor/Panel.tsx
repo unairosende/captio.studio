@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 
 import CommentsPanel from '@/components/comments/CommentsPanel'
+import { shortLang } from '@/lib/lang'
 import { applyFix, qcFor, qcTrack, wordDiff } from '@/lib/subtitles'
 import { termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 
@@ -10,7 +11,7 @@ import s from './editor.module.css'
 import type { Filter } from './CueTable'
 import SequenceFields, { GlossaryFields, type Changed } from './SequenceFields'
 import { SECTIONS, Sidebar, type Pane } from './Steps'
-import { langCode, useTranscribe, useTranslate } from './useJobs'
+import { useTranscribe, useTranslate } from './useJobs'
 import { usePasses } from './usePasses'
 
 interface Props {
@@ -60,7 +61,7 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
   const cueQc = cue ? quality.get(cue.index) : undefined
   const notes = reviewNotes[activeTab]
   const note = cue ? notes?.find(n => n.cue === cue.index) : undefined
-  const label = isSource ? 'el original' : langCode(activeTab)
+  const label = isSource ? 'el original' : shortLang(activeTab)
   const reviewCmd = isSource ? 'Revisar el original y señalar lo que está mal' : 'Revisar la traducción y señalar lo que está mal'
   const reviseCmd = isSource ? 'Corregir el original con una nota' : 'Corregir la traducción con una nota'
   const back = !isSource && cue ? backTranslations[activeTab]?.find(b => b.index === cue.index) : undefined
@@ -101,7 +102,7 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
     void transcribe.start()
   }
   const retranslate = async () => {
-    if (!confirm(`Retraducir ${langs.map(langCode).join(', ')} pisa lo corregido a mano en esos idiomas. ¿Seguir?`)) return
+    if (!confirm(`Retraducir ${langs.map(shortLang).join(', ')} pisa lo corregido a mano en esos idiomas. ¿Seguir?`)) return
     setChanged(new Set())
     for (const lang of langs) await translate.start(lang)
   }
@@ -300,7 +301,7 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
                   {langs.length > 0 && !(changed.size === 1 && changed.has('sdh')) && (
                     <>
                       <button className="btn" disabled={translateJob.running} aria-busy={translateJob.running || undefined} onClick={() => void retranslate()}>Retraducir</button>
-                      <span className={s.hint}>Traduce de nuevo {langs.map(langCode).join(' · ')}. Pisa lo corregido a mano.</span>
+                      <span className={s.hint}>Traduce de nuevo {langs.map(shortLang).join(' · ')}. Pisa lo corregido a mano.</span>
                     </>
                   )}
                 </div>

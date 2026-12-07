@@ -13,8 +13,6 @@ export type BackTranslationStore = Record<string, Subtitle[]>
 export type OutputMode = 'horizontal' | 'vertical'
 export type ViewMode = 'list' | 'compare'
 
-export type CharStatus = 'ok' | 'warn' | 'error'
-
 export interface Plan {
   id: 'individual' | 'team'
   name: string

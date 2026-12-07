@@ -5,7 +5,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { LOAD_MEDIA } from '@/components/timeline/Timeline'
 import type { Entitlement } from '@/lib/entitlement'
 import { TRIAL } from '@/lib/plans'
-import { DEFAULT_LANGS } from '@/lib/lang'
+import { DEFAULT_LANGS, shortLang } from '@/lib/lang'
 import type { ParseHint, SubtitleFormat } from '@/lib/subtitles'
 import { formatDuration } from '@/lib/usage'
 import { useSubtitleStore } from '@/store/useSubtitleStore'
@@ -16,7 +16,7 @@ import SendToPortal from './SendToPortal'
 import {
   CommentIcon, DeliverIcon, FileIcon, MicIcon, PanelLeftIcon, PropsIcon, ReviewIcon, TranslateIcon,
 } from './icons'
-import { ANY_FILE, NO_CUES_PASTED, langCode, useExport, useImport, useTranscribe, useTranslate } from './useJobs'
+import { ANY_FILE, NO_CUES_PASTED, useExport, useImport, useTranscribe, useTranslate } from './useJobs'
 
 export type Step = 'import' | 'transcribe' | 'translate' | 'deliver'
 /** What is not a step, because it never ends. Its controls are Panel.tsx. */
@@ -200,13 +200,13 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
                   <LangPicker id="tgtLang" value={tgtLang} onChange={setTgtLang} />
                   <div className={`${s.chips} ${s.follows}`}>
                     {DEFAULT_LANGS.map(l => (
-                      <button key={l} className="chip" aria-pressed={tgtLang === l} onClick={() => setTgtLang(l)}>{langCode(l)}</button>
+                      <button key={l} className="chip" aria-pressed={tgtLang === l} onClick={() => setTgtLang(l)}>{shortLang(l)}</button>
                     ))}
                   </div>
                 </div>
                 <div>
                   <button className="btn btn-primary" data-cmd="Traducir al idioma de destino" disabled={!hasSubs || !targetLang || translateJob.running} aria-busy={translateJob.running || undefined}
-                    onClick={() => void translate.start(targetLang)}>Traducir a {targetLang ? langCode(targetLang) : '…'}</button>
+                    onClick={() => void translate.start(targetLang)}>Traducir a {targetLang ? shortLang(targetLang) : '…'}</button>
                 </div>
                 {translateJob.running && (
                   <div>
@@ -216,7 +216,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
                 )}
                 {!translateJob.running && translateJob.message && <div className={s.jobMsg} data-tone="ok">{translateJob.message}</div>}
                 {translateJob.error && <div className={s.jobMsg} data-tone="danger">{translateJob.error}</div>}
-                {langs.length > 0 && <div className={s.hint}>Ya traducido a {langs.map(langCode).join(' · ')}.</div>}
+                {langs.length > 0 && <div className={s.hint}>Ya traducido a {langs.map(shortLang).join(' · ')}.</div>}
                 {meter && <Allowance meter={meter} />}
               </>
             )}
@@ -232,7 +232,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
                     </select>
                   </div>
                   <button className={`btn btn-primary ${s.follows}`} data-cmd="Exportar la pestaña en pantalla" disabled={!hasSubs} onClick={() => exporter.tab(exportFmt)}>
-                    Exportar {activeTab === 'source' ? 'el original' : langCode(activeTab)} <span className="kbd">⌘E</span>
+                    Exportar {activeTab === 'source' ? 'el original' : shortLang(activeTab)} <span className="kbd">⌘E</span>
                   </button>
                 </div>
                 <div>
@@ -254,7 +254,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
                     </select>
                   </div>
                   <button className={`btn ${s.follows}`} data-cmd="Exportar la transcripción" data-cmd-hint="DOCX · TXT" disabled={!hasSubs} onClick={() => exporter.transcript(transcriptFmt)}>
-                    {activeTab === 'source' ? 'Transcripción del original' : `Transcripción en ${langCode(activeTab)}`}
+                    {activeTab === 'source' ? 'Transcripción del original' : `Transcripción en ${shortLang(activeTab)}`}
                   </button>
                   <div className={`${s.hint} ${s.follows}`}>En párrafos, con el tiempo de cada uno: la pestaña en pantalla, para leerla.</div>
                 </div>
@@ -274,7 +274,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
       <span hidden>
         {open !== 'import' &&<button data-cmd="Importar un archivo" data-cmd-hint="Vídeo · audio · SRT · VTT · TXT · CSV" onClick={() => fileRef.current?.click()} />}
         {open !== 'transcribe' && <button data-cmd="Transcribir el audio" onClick={() => onOpen('transcribe')} />}
-        {open !== 'translate' && hasSubs && !!targetLang && !translateJob.running && <button data-cmd="Traducir al idioma de destino" data-cmd-hint={langCode(targetLang)} onClick={() => void translate.start(targetLang)} />}
+        {open !== 'translate' && hasSubs && !!targetLang && !translateJob.running && <button data-cmd="Traducir al idioma de destino" data-cmd-hint={shortLang(targetLang)} onClick={() => void translate.start(targetLang)} />}
         {open !== 'translate' && <button data-cmd="Elegir el idioma de destino" onClick={() => onOpen('translate')} />}
         {open !== 'deliver' && hasSubs && <button data-cmd="Exportar la pestaña en pantalla" data-cmd-hint={exportFmt.toUpperCase()} onClick={() => exporter.tab(exportFmt)} />}
         {open !== 'deliver' && langs.length > 0 && <button data-cmd="Exportar todos los idiomas en una hoja" data-cmd-hint={allFmt.toUpperCase()} onClick={() => exporter.all(allFmt)} />}

@@ -1,8 +1,5 @@
 import type { Subtitle, SubtitleFormat } from './types.ts'
 
-/** Formats that hold their own timings, so "export all languages" writes one file per language. */
-export const SUBTITLE_FORMATS: SubtitleFormat[] = ['srt', 'vtt', 'ass', 'ttml']
-
 /** VTT and TTML use a dot before milliseconds; SRT uses a comma. */
 const vttTime = (t: string) => t.replace(',', '.')
 

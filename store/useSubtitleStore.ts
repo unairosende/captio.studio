@@ -11,7 +11,7 @@ import type { GlossaryEntry, ReviewNote } from '../lib/ai/prompt.ts'
 import type { AnchorEdit, AnchorOp, ProjectComment } from '../types/comment.ts'
 import type { Playback } from '../types/media.ts'
 import { deleteAnchors, splitAnchors } from '../types/comment.ts'
-import { DEFAULT_SETTINGS, deleteCue, finalSubs, mergeGlossaries, qcFor, splitCue, type SequenceSettings } from '../lib/subtitles/index.ts'
+import { DEFAULT_SETTINGS, deleteCue, mergeGlossaries, splitCue, type SequenceSettings } from '../lib/subtitles/index.ts'
 
 /**
  * Deep enough to cover a session's worth of second thoughts, shallow enough
@@ -353,9 +353,6 @@ interface AppState {
   setBackTranslateJob: (j: Partial<TranslationJob>) => void
   setReviewJob: (j: Partial<TranslationJob>) => void
   setTranscribeJob: (j: Partial<TranslationJob>) => void
-
-  // Derived helpers
-  getFinalSubs: (lang: string) => Subtitle[]
 }
 
 const defaultJob: TranslationJob = { running: false, progress: 0, message: '', error: null }
@@ -684,13 +681,6 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
   setReviewJob:       j => set(s => ({ reviewJob:       { ...s.reviewJob,       ...j } })),
   setTranscribeJob:   j => set(s => ({ transcribeJob:   { ...s.transcribeJob,   ...j } })),
 
-  getFinalSubs: lang => {
-    const { translations, settings } = get()
-    const subs = translations[lang] ?? []
-    // The thresholds follow the settings, so the narrow vertical layout
-    // splits where the wide one does not.
-    return finalSubs(subs, settings.outputMode, qcFor(settings))
-  },
 }))
 
 /** The project's terms, its client's and the organisation's: what every check and every request obeys. */

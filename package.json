@@ -13,7 +13,6 @@
     "migrate": "node --env-file=.env.local db/migrate.ts"
   },
   "dependencies": {
-    "@stripe/stripe-js": "^9.3.1",
     "better-auth": "^1.6.26",
     "next": "^16.3.0",
     "pg": "^8.22.0",

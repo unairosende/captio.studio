@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { renumberedSince, reopened, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 import { api, must } from '@/lib/api'
 import { decodeAudio } from '@/lib/audio/decode'
-import { langLabel, resolveLanguage } from '@/lib/lang'
+import { langLabel, resolveLanguage, shortLang } from '@/lib/lang'
 import { TRANSLATION_BATCH, TRANSLATION_PAUSE_MS } from '@/lib/providers'
 import { loadMedia } from '@/lib/timeline/playhead'
 import { MAX_UPLOAD_BYTES } from '@/lib/upload'
@@ -37,11 +37,6 @@ import type { Subtitle } from '@/types/subtitle'
  * controls into steps; the requests they make are the ones that were already
  * paid for and tested.
  */
-
-/** A language as its two-letter code, for a tab or a status line. */
-export function langCode(lang: string): string {
-  return resolveLanguage(lang)?.code.toUpperCase() ?? lang.slice(0, 2).toUpperCase()
-}
 
 /** The source by its language, «Castellano»; just "original" while nobody, the transcriber included, has named it. */
 export function sourceLabel(srcLang: string): string {
@@ -438,7 +433,7 @@ export function useExport() {
     if (!cues?.length) return
     const heading = {
       title: sequenceName.trim() || 'Transcripción',
-      detail: activeTab === 'source' ? sourceLabel(srcLang) : langCode(activeTab),
+      detail: activeTab === 'source' ? sourceLabel(srcLang) : shortLang(activeTab),
     }
     const name = `${slugify(heading.title)}_${slugify(heading.detail)}`
 
