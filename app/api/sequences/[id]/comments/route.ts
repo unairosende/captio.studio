@@ -5,6 +5,7 @@ import { authErrorResponse } from '@/lib/auth/session'
 import { createComment, listComments } from '@/lib/db/comments'
 import { getProject } from '@/lib/db/projects'
 import { getSequenceSummary } from '@/lib/db/sequences'
+import { MAX_LANG } from '@/lib/lang'
 import { notifyComment } from '@/lib/review/notify'
 
 /**
@@ -60,11 +61,17 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!Number.isInteger(payload?.cueIndex)) {
     return NextResponse.json({ error: 'Which subtitle?' }, { status: 400 })
   }
+  // Stored, shown in the thread and quoted in the notification mail: a guest
+  // must not be able to hang a megabyte off it.
+  const lang = typeof payload?.lang === 'string' ? payload.lang : null
+  if (lang !== null && lang.length > MAX_LANG) {
+    return NextResponse.json({ error: 'Which language?' }, { status: 400 })
+  }
 
   const comment = await createComment(actor.orgId, {
     sequenceId: id,
     cueIndex: payload.cueIndex,
-    lang: typeof payload?.lang === 'string' ? payload.lang : null,
+    lang,
     body: text,
     // Signed by whoever is here: a member by user id, a client by guest id.
     authorId: actor.kind === 'user' ? actor.userId : null,

@@ -9,7 +9,10 @@ import { LANG_CODES } from './providers.ts'
  * once, here, rather than once in each.
  */
 export const shortLang = (lang: string): string =>
-  LANG_CODES[lang] ?? resolveLanguage(lang)?.code.toUpperCase() ?? (lang.length <= 3 ? lang.toUpperCase() : lang)
+  (Object.hasOwn(LANG_CODES, lang) ? LANG_CODES[lang] : undefined) ?? resolveLanguage(lang)?.code.toUpperCase() ?? (lang.length <= 3 ? lang.toUpperCase() : lang)
+
+/** Language names are a word or two; anything longer is not one of ours. */
+export const MAX_LANG = 64
 
 /** What every language picker offers before anyone types: the ones the office works in. */
 export const DEFAULT_LANGS = ['English', 'Spanish', 'French', 'German', 'Italian', 'Catalan']

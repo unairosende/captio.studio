@@ -28,6 +28,14 @@ export function readCues(data: unknown): SequenceCues {
   }
 }
 
+/**
+ * A language's track, or nothing. Own keys only: every object answers
+ * `constructor` and `toString`, and a request naming one would otherwise get a
+ * function back where a track was expected — a 500 instead of "no such language".
+ */
+export const trackIn = (translations: Translations, lang: string): Subtitle[] | undefined =>
+  Object.hasOwn(translations, lang) ? translations[lang] : undefined
+
 /** One line rewritten, in one language. `'source'` is the original. */
 export interface TextEdit {
   lang: 'source' | string
@@ -62,7 +70,7 @@ export function applyTextEdits(
   const out: SequenceCues = { subtitles, translations: { ...translations } }
 
   for (const edit of edits) {
-    const track = edit.lang === 'source' ? out.subtitles : out.translations[edit.lang]
+    const track = edit.lang === 'source' ? out.subtitles : trackIn(out.translations, edit.lang)
     if (!track) throw new UnknownCueError(edit)
 
     const at = track.findIndex(s => s.index === edit.index)

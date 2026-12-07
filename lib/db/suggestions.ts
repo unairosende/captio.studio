@@ -1,4 +1,4 @@
-import { applyTextEdits, readCues, type TextEdit, type Translations } from '../subtitles/data.ts'
+import { applyTextEdits, readCues, trackIn, type TextEdit, type Translations } from '../subtitles/data.ts'
 import type { Subtitle } from '../subtitles/types.ts'
 import { isUuid, query, requireOrg, transaction } from './client.ts'
 import { ConflictError, type SequenceRow } from './sequences.ts'
@@ -30,7 +30,7 @@ export interface SuggestionRow {
 }
 
 const textOf = (subtitles: Subtitle[], translations: Translations, lang: string, index: number) =>
-  (lang === 'source' ? subtitles : translations[lang])?.find(c => c.index === index)?.text
+  (lang === 'source' ? subtitles : trackIn(translations, lang))?.find(c => c.index === index)?.text
 
 /**
  * Record a guest's corrections as proposals, and return every pending one on

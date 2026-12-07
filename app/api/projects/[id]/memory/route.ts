@@ -3,14 +3,12 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
 import { isUuid } from '@/lib/db/client'
 import { listRelatedTracks } from '@/lib/db/sequences'
-import { correctedTranslations, readCues } from '@/lib/subtitles'
+import { MAX_LANG } from '@/lib/lang'
+import { correctedTranslations, readCues, trackIn } from '@/lib/subtitles'
 
 interface Params {
   params: Promise<{ id: string }>
 }
-
-/** Language names are a word or two; anything longer is not one of ours. */
-const MAX_LANG = 64
 
 /**
  * The lines this project and its client's other projects have already had
@@ -36,7 +34,7 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   const tracks = (await listRelatedTracks(ctx.orgId, id)).map(t => {
     const { subtitles, translations } = readCues(t.data)
-    return { subtitles, translation: translations[lang] }
+    return { subtitles, translation: trackIn(translations, lang) }
   })
 
   return NextResponse.json({ memory: correctedTranslations(tracks) })

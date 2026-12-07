@@ -65,6 +65,10 @@ describe('applyTextEdits', () => {
       () => applyTextEdits(source, translations, [{ lang: 'German', index: 1, text: 'x' }]),
       UnknownCueError,
     )
+    // What every object answers is not a language: refused, not a TypeError.
+    for (const lang of ['constructor', 'toString', '__proto__']) {
+      assert.throws(() => applyTextEdits(source, translations, [{ lang, index: 1, text: 'x' }]), UnknownCueError)
+    }
   })
 
   it('applies later edits on top of earlier ones', () => {
