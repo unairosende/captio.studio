@@ -40,6 +40,17 @@ export interface Proposal {
   applied_at: string | null
 }
 
+/** Who last wrote a line, as the editor shows it (lib/db/authors.ts). */
+export interface CueAuthor {
+  cue_index: number
+  /** 'source', or the translation's key. */
+  lang: string
+  name: string | null
+  /** The client, through a review link. */
+  guest: boolean
+  at: string
+}
+
 /**
  * One structural edit, described so the anchors can follow it.
  *

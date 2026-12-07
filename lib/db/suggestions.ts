@@ -1,5 +1,6 @@
 import { applyTextEdits, readCues, trackIn, type TextEdit, type Translations } from '../subtitles/data.ts'
 import type { Subtitle } from '../subtitles/types.ts'
+import { readMarks, writeMarks } from './authors.ts'
 import { isUuid, query, requireOrg, transaction } from './client.ts'
 import { ConflictError, type SequenceRow } from './sequences.ts'
 
@@ -204,6 +205,15 @@ export async function applyFeedback(
       `update sequences set data = $3 where org_id = $1 and id = $2 returning *`,
       [requireOrg(orgId), sequenceId, JSON.stringify({ ...(sequence.data as Record<string, unknown>), ...next })],
     )
+
+    // The words are the client's, whoever pressed the button (lib/subtitles/authors.ts).
+    const prev = await readMarks(run, orgId, sequenceId)
+    const marks = new Map(prev.map(m => [`${m.lang}\u0000${m.cue_index}`, m]))
+    const at = new Date().toISOString()
+    for (const p of landing) {
+      marks.set(`${p.lang}\u0000${p.cue_index}`, { cue_index: p.cue_index, lang: p.lang, author_id: null, guest_id: p.guest_id, at })
+    }
+    await writeMarks(run, orgId, sequenceId, prev, [...marks.values()])
 
     const milestone = Math.max(last, 1) + 1
     const names = [...new Set(pending.map(p => p.author_name))].join(', ')

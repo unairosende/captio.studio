@@ -1,7 +1,8 @@
-import { applyTextEdits, readCues, type TextEdit } from '../subtitles/data.ts'
+import { asMachineWrote, stampAuthors } from '../subtitles/authors.ts'
+import { applyTextEdits, readCues, type SequenceCues, type TextEdit } from '../subtitles/data.ts'
+import { readMarks, writeMarks } from './authors.ts'
 import { isUuid, query, queryOne, requireOrg, transaction } from './client.ts'
 import { applyAnchorOps, remapAnchorsByTiming, type AnchorOp } from './comments.ts'
-import type { Subtitle } from '../subtitles/types.ts'
 import type { SequenceState } from '../sequence-admin.ts'
 
 /**
@@ -218,6 +219,12 @@ export async function createSequence(
   // accept another organisation's project id, and checking beforehand leaves a
   // gap between the check and the write.
   if (!rows[0]) throw new UnknownProjectError()
+
+  // A first save can already hold lines somebody corrected after the machine
+  // wrote them: those are the maker's (lib/subtitles/authors.ts).
+  const cues = readCues(input.data)
+  const marks = stampAuthors([], asMachineWrote(cues), cues, [], { userId: input.createdBy }, new Date().toISOString())
+  if (marks.length) await writeMarks(query, orgId, rows[0].id, [], marks)
   return rows[0]
 }
 
@@ -270,6 +277,11 @@ export async function updateSequence(
      * before it, which the restore was meant to sit on top of, not erase.
      */
     restore?: boolean
+    /**
+     * The editor loaded a whole file over the track. Its lines are nobody's,
+     * like a restore's: whoever saved did not write them.
+     */
+    replaced?: boolean
   } = {},
 ): Promise<SequenceRow | null> {
   const write = async (run: typeof query): Promise<SequenceRow | null> => {
@@ -345,32 +357,32 @@ export async function updateSequence(
   // The version is recorded in the same transaction for the same reason: a
   // history that can miss the save it describes is not a history.
   return transaction(async run => {
+    // The track as it was, read under lock: who wrote each line is worked out
+    // from what this save changed in it.
+    let old: SequenceCues | null = null
+    if (patch.data !== undefined) {
+      const [row] = await run<{ subtitles: unknown; translations: unknown }>(
+        `select data->'subtitles' as subtitles, data->'translations' as translations
+           from sequences where org_id = $1 and id = $2 for update`,
+        [requireOrg(orgId), id],
+      )
+      if (row) old = readCues(row)
+    }
+    const after = patch.data !== undefined ? readCues(patch.data) : null
+
     // A write that changes how many cues there are and carries no anchor ops
     // (a restored version, «Sobrescribir») renumbered them without saying how;
-    // the anchors then follow their cue by timing. Counted first, so the whole
-    // track is only read back when it is needed.
-    let before: Subtitle[] | null = null
-    if (patch.data !== undefined && !opts.anchorOps?.length) {
-      const [row] = await run<{ n: number }>(
-        `select case when jsonb_typeof(data->'subtitles') = $3
-                     then jsonb_array_length(data->'subtitles') else 0 end as n
-           from sequences where org_id = $1 and id = $2 for update`,
-        [requireOrg(orgId), id, 'array'],
-      )
-      if (row && row.n !== readCues(patch.data).subtitles.length) {
-        const [old] = await run<{ subtitles: unknown }>(
-          `select data->'subtitles' as subtitles from sequences where org_id = $1 and id = $2`,
-          [requireOrg(orgId), id],
-        )
-        before = readCues({ subtitles: old?.subtitles }).subtitles
-      }
-    }
+    // the anchors then follow their cue by timing.
+    const renumbered = old && after && !opts.anchorOps?.length && old.subtitles.length !== after.subtitles.length
 
     const sequence = await write(run)
     if (sequence && opts.anchorOps?.length) await applyAnchorOps(orgId, id, opts.anchorOps, run)
-    if (sequence && before) await remapAnchorsByTiming(orgId, id, before, readCues(patch.data).subtitles, run)
-    if (sequence && patch.data !== undefined) {
+    if (sequence && renumbered) await remapAnchorsByTiming(orgId, id, old!.subtitles, after!.subtitles, run)
+    if (sequence && old && after) {
       await recordVersion(run, orgId, id, { userId: opts.createdBy, guestId: opts.guestId }, opts.note, opts.restore)
+      const prev = await readMarks(run, orgId, id)
+      const by = opts.restore || opts.replaced ? null : { userId: opts.createdBy, guestId: opts.guestId }
+      await writeMarks(run, orgId, id, prev, stampAuthors(prev, old, after, opts.anchorOps ?? [], by, new Date().toISOString()))
     }
     return sequence
   })

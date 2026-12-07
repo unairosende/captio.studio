@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
 import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
+import { listCueAuthors } from '@/lib/db/authors'
 import { markSequencePaid } from '@/lib/db/billing'
 import { attachMedia } from '@/lib/db/media'
 import {
@@ -98,7 +99,7 @@ export async function POST(req: NextRequest) {
       await markSequencePaid(ctx.orgId, sequence.id)
     }
 
-    return NextResponse.json({ sequence }, { status: 201 })
+    return NextResponse.json({ sequence, authors: await listCueAuthors(ctx.orgId, sequence.id) }, { status: 201 })
   } catch (err) {
     // Deliberately the same 404 an unknown id gets: whether a project belongs to
     // another organisation is not something this route will confirm.

@@ -96,6 +96,16 @@ nombre e idiomas siempre, así que `adminOnlyChange` compara con lo guardado, no
 con lo que llega; si comparase con la petición, ningún miembro podría guardar
 texto. Cambiar `admin_id` no sube `version`, a propósito.
 
+**Cada línea dice quién la escribió por última vez** (`cue_authors`). Lo
+calcula el servidor dentro de la transacción del guardado, comparando la pista
+guardada con la que llega (`lib/subtitles/authors.ts`); el cliente no lo manda
+nunca. Retocar tiempos no es escribir, un texto igual a su `machine` no lleva
+marca, y una importación (`replaced`) o una restauración no acreditan a nadie.
+Las filas no se desplazan en `applyAnchorOps`: se recalculan, y por eso la
+clave primaria aguanta una marca por celda. Las secuencias de antes se
+reconstruyen con 30 días de versiones la primera vez que se abren
+(`authors_rebuilt`).
+
 ## Estilo
 
 El rediseño (dirección B · Consola, disciplina de Linear) es el producto desde

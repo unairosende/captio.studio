@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 import { notTheAdmin, sequenceAdminRefusal } from '@/lib/auth/sequence-admin'
 import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
+import { listCueAuthors } from '@/lib/db/authors'
 import { parseAnchorOps } from '@/lib/db/comments'
 import { markSequencePaid } from '@/lib/db/billing'
 import { attachMedia } from '@/lib/db/media'
@@ -35,14 +36,15 @@ export async function GET(_req: NextRequest, { params }: Params) {
   const sequence = await getSequence(ctx.orgId, (await params).id)
   if (!sequence) return NextResponse.json({ error: 'Sequence not found' }, { status: 404 })
 
-  // With the upload it plays back, signed here, and the client's proposals: the
-  // page that first opened the editor did the same, and switching sequences
-  // should lose neither the picture nor the orange cells.
-  const [playback, proposals] = await Promise.all([
+  // With the upload it plays back, signed here, the client's proposals and who
+  // wrote each line: the page that first opened the editor did the same, and
+  // switching sequences should lose none of it.
+  const [playback, proposals, authors] = await Promise.all([
     sequencePlayback(ctx.orgId, sequence.id),
     listProposals(ctx.orgId, sequence.id),
+    listCueAuthors(ctx.orgId, sequence.id),
   ])
-  return NextResponse.json({ sequence, playback, proposals })
+  return NextResponse.json({ sequence, playback, proposals, authors })
 }
 
 export async function PATCH(req: NextRequest, { params }: Params) {
@@ -94,6 +96,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         createdBy: ctx.userId,
         note: typeof body?.note === 'string' ? body.note.trim().slice(0, 200) || null : null,
         restore: body?.restore === true,
+        // A whole file loaded over the track: nobody wrote those lines here.
+        replaced: body?.replaced === true,
       },
     )
 
@@ -110,7 +114,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       await markSequencePaid(ctx.orgId, sequence.id)
     }
 
-    return NextResponse.json({ sequence })
+    // Who wrote each line now, for the initials in the cells.
+    const authors = patch.data !== undefined ? await listCueAuthors(ctx.orgId, sequence.id) : undefined
+    return NextResponse.json({ sequence, authors })
   } catch (err) {
     if (err instanceof ConflictError) {
       // 409 rather than a silent overwrite. Two people editing the same
