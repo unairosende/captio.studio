@@ -1,7 +1,7 @@
 import { applyTextEdits, readCues, type TextEdit, type Translations } from '../subtitles/data.ts'
 import type { Subtitle } from '../subtitles/types.ts'
 import { isUuid, query, requireOrg, transaction } from './client.ts'
-import { getSequence, type SequenceRow } from './sequences.ts'
+import { ConflictError, type SequenceRow } from './sequences.ts'
 
 /**
  * What a client proposes through a review link, until the team applies it.
@@ -38,20 +38,30 @@ const textOf = (subtitles: Subtitle[], translations: Translations, lang: string,
  * proposed again replaces the guest's earlier proposal for it.
  *
  * Throws UnknownCueError, before writing anything, for a cue or language that
- * is not there — the same check, and the same 400, as a direct edit.
+ * is not there — the same check, and the same 400, as a direct edit. Throws
+ * ConflictError when `expectedVersion` is given and the team has saved since:
+ * the guest's cue numbers are from the page they loaded, and a split since
+ * then would put the proposal on the line below the one they corrected.
  */
 export async function proposeEdits(
   orgId: string,
   sequenceId: string,
   guestId: string,
   edits: TextEdit[],
+  expectedVersion?: number,
 ): Promise<SuggestionRow[] | null> {
-  const current = await getSequence(orgId, sequenceId)
-  if (!current) return null
-  const { subtitles, translations } = readCues(current.data)
-  applyTextEdits(subtitles, translations, edits)
+  if (!isUuid(sequenceId)) return null
+  const found = await transaction(async run => {
+    // Shared lock: a save cannot renumber the cues between this read and the inserts.
+    const [current] = await run<{ data: unknown; version: number }>(
+      `select data, version from sequences where org_id = $1 and id = $2 for share`,
+      [requireOrg(orgId), sequenceId],
+    )
+    if (!current) return false
+    if (expectedVersion !== undefined && current.version !== expectedVersion) throw new ConflictError()
+    const { subtitles, translations } = readCues(current.data)
+    applyTextEdits(subtitles, translations, edits)
 
-  await transaction(async run => {
     for (const e of edits) {
       await run(
         `delete from review_suggestions
@@ -66,12 +76,14 @@ export async function proposeEdits(
         [requireOrg(orgId), sequenceId, guestId, e.lang, e.index, e.text, base],
       )
     }
+    return true
   })
-  return listSuggestions(orgId, sequenceId)
+  return found ? listSuggestions(orgId, sequenceId) : null
 }
 
 /** Every pending proposal on a sequence, in sheet order, with who made it. */
 export async function listSuggestions(orgId: string, sequenceId: string): Promise<SuggestionRow[]> {
+  if (!isUuid(sequenceId)) return []
   return query<SuggestionRow>(
     `select s.id, s.lang, s.cue_index, s.text, s.base_text, s.guest_id, g.name as author_name, s.updated_at
        from review_suggestions s
@@ -83,6 +95,7 @@ export async function listSuggestions(orgId: string, sequenceId: string): Promis
 }
 
 export async function countSuggestions(orgId: string, sequenceId: string): Promise<number> {
+  if (!isUuid(sequenceId)) return 0
   const rows = await query<{ n: number }>(
     `select count(*)::int as n from review_suggestions where org_id = $1 and sequence_id = $2`,
     [requireOrg(orgId), sequenceId],
@@ -92,7 +105,7 @@ export async function countSuggestions(orgId: string, sequenceId: string): Promi
 
 /** The team says no to one proposal. */
 export async function discardSuggestion(orgId: string, sequenceId: string, id: string): Promise<boolean> {
-  if (!isUuid(id)) return false
+  if (!isUuid(id) || !isUuid(sequenceId)) return false
   const rows = await query<{ id: string }>(
     `delete from review_suggestions where org_id = $1 and sequence_id = $2 and id = $3 returning id`,
     [requireOrg(orgId), sequenceId, id],
@@ -118,6 +131,10 @@ export interface AppliedFeedback {
  * longer exists is dropped with the rest. One arriving while this runs is not
  * among those read, so it stays pending.
  *
+ * `ids` are the proposals the team had on screen when they pressed: one a
+ * client rewrote since is a new row, not among them, and stays pending rather
+ * than going into the version unseen. Left out, every pending one is applied.
+ *
  * Null when the sequence is not this organisation's; `applied: 0` with no
  * version made when there was nothing to apply.
  */
@@ -125,7 +142,9 @@ export async function applyFeedback(
   orgId: string,
   sequenceId: string,
   userId: string,
+  ids?: string[],
 ): Promise<AppliedFeedback | null> {
+  if (!isUuid(sequenceId)) return null
   return transaction(async run => {
     // Locked: a save landing between reading the cues and writing them back
     // would be overwritten without a conflict.
@@ -140,8 +159,9 @@ export async function applyFeedback(
          from review_suggestions s
          join review_guests g on g.id = s.guest_id and g.org_id = s.org_id
         where s.org_id = $1 and s.sequence_id = $2
+          and ($3::uuid[] is null or s.id = any($3::uuid[]))
         order by s.updated_at`,
-      [requireOrg(orgId), sequenceId],
+      [requireOrg(orgId), sequenceId, ids ? ids.filter(isUuid) : null],
     )
     if (!pending.length) return { sequence, milestone: 0, applied: 0 }
 

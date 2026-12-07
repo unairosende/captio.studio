@@ -6,6 +6,7 @@ import { db, query } from '../../lib/db/client.ts'
 import { createProject } from '../../lib/db/projects.ts'
 import { createLink, registerGuest } from '../../lib/db/review-links.ts'
 import {
+  ConflictError,
   createSequence,
   getSequence,
   getVersion,
@@ -157,6 +158,41 @@ describe('client feedback against a live database', { skip: !HAS_DB && 'DATABASE
 
     await applyFeedback(orgA, sequence.id, user)
     assert.deepEqual(await spanish(orgA, sequence.id), ['u', 'no', 'DOS'])
+  })
+
+  it('refuses a proposal made on a page older than the team’s last save', async () => {
+    const { sequence, ana } = await reviewed(orgA)
+    // The team splits a cue and saves: every number below moves.
+    await updateSequence(orgA, sequence.id, { name: 'Bobina 2' }, { createdBy: user })
+    await updateSequence(orgA, sequence.id, { data: (await getSequence(orgA, sequence.id))?.data as object }, { createdBy: user })
+    const now = (await getSequence(orgA, sequence.id))!.version
+    assert.notEqual(now, sequence.version)
+
+    await assert.rejects(
+      proposeEdits(orgA, sequence.id, ana.id, [{ lang: 'Spanish', index: 2, text: 'DOS' }], sequence.version),
+      ConflictError,
+    )
+    assert.equal(await countSuggestions(orgA, sequence.id), 0)
+    assert.equal((await proposeEdits(orgA, sequence.id, ana.id, [{ lang: 'Spanish', index: 2, text: 'DOS' }], now))?.length, 1)
+  })
+
+  it('applies only the proposals the team had on screen', async () => {
+    const { sequence, ana, leo } = await reviewed(orgA)
+    const [seen] = (await proposeEdits(orgA, sequence.id, ana.id, [{ lang: 'Spanish', index: 1, text: 'UNO' }])) ?? []
+    // Arrives after the panel was drawn.
+    await proposeEdits(orgA, sequence.id, leo.id, [{ lang: 'Spanish', index: 2, text: 'DOS' }])
+
+    const applied = await applyFeedback(orgA, sequence.id, user, [seen.id])
+    assert.equal(applied?.applied, 1)
+    assert.deepEqual(await spanish(orgA, sequence.id), ['UNO', 'dos', 'tres'])
+    assert.deepEqual((await listSuggestions(orgA, sequence.id)).map(p => p.text), ['DOS'])
+  })
+
+  it('answers a malformed sequence id with nothing rather than an error', async () => {
+    assert.equal(await countSuggestions(orgA, 'abc'), 0)
+    assert.deepEqual(await listSuggestions(orgA, 'abc'), [])
+    assert.equal(await applyFeedback(orgA, 'abc', user), null)
+    assert.equal(await proposeEdits(orgA, 'abc', 'abc', [{ lang: 'Spanish', index: 1, text: 'x' }]), null)
   })
 
   it('keeps every organisation’s feedback to itself', async () => {

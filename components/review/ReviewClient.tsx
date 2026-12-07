@@ -356,7 +356,7 @@ export default function ReviewClient(props: ReviewProps) {
 
   async function applyFeedback() {
     setApplying(true)
-    const r = await send(`/api/sequences/${sequence.id}/feedback`, {})
+    const r = await send(`/api/sequences/${sequence.id}/feedback`, { ids: suggestions.map(p => p.id) })
     setApplying(false)
     if (!r.ok) { setError(r.error); return }
     // A new sequence version remounts the view (key) with the words and history the server now has.

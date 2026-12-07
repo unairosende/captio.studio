@@ -27,7 +27,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
   return NextResponse.json({ count: await countSuggestions(ctx.orgId, (await params).id) })
 }
 
-export async function POST(_req: NextRequest, { params }: Params) {
+export async function POST(req: NextRequest, { params }: Params) {
   let ctx
   try {
     ctx = await requireOrgContext()
@@ -35,7 +35,11 @@ export async function POST(_req: NextRequest, { params }: Params) {
     return authErrorResponse(err)
   }
 
-  const result = await applyFeedback(ctx.orgId, (await params).id, ctx.userId)
+  // The proposals the panel showed: one rewritten since is not applied unseen.
+  const body = await req.json().catch(() => null)
+  const ids = Array.isArray(body?.ids) ? body.ids.filter((v: unknown): v is string => typeof v === 'string').slice(0, 5000) : undefined
+
+  const result = await applyFeedback(ctx.orgId, (await params).id, ctx.userId, ids)
   if (!result) return NextResponse.json({ error: 'Sequence not found' }, { status: 404 })
   return NextResponse.json(result)
 }

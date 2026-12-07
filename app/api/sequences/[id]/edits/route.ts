@@ -64,7 +64,8 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   try {
     if (actor.kind === 'guest') {
-      const suggestions = await proposeEdits(actor.orgId, id, actor.guestId, edits)
+      const suggestions = await proposeEdits(actor.orgId, id, actor.guestId, edits,
+        typeof body?.version === 'number' ? body.version : undefined)
       if (!suggestions) return NextResponse.json({ error: 'Sequence not found' }, { status: 404 })
       return NextResponse.json({ suggestions })
     }
