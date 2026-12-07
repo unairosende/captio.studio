@@ -17,6 +17,7 @@ import {
   applyFeedback,
   countSuggestions,
   discardSuggestion,
+  listProposals,
   listSuggestions,
   proposeEdits,
 } from '../../lib/db/suggestions.ts'
@@ -111,7 +112,20 @@ describe('client feedback against a live database', { skip: !HAS_DB && 'DATABASE
     assert.equal(first?.milestone, 2)
     assert.deepEqual(await spanish(orgA, sequence.id), ['UNO', 'DOS', 'tres'])
     assert.equal(readCues(first?.sequence.data).subtitles[2].text, 'THREE')
-    assert.equal(await countSuggestions(orgA, sequence.id), 0, 'applied proposals are gone')
+    assert.equal(await countSuggestions(orgA, sequence.id), 0, 'applied proposals are no longer pending')
+    assert.deepEqual(await listSuggestions(orgA, sequence.id), [])
+
+    // Kept as the record of what the client changed, and out of reach of «Descartar».
+    const kept = await listProposals(orgA, sequence.id)
+    assert.deepEqual(kept.map(p => [p.lang, p.cue_index, p.text]), [['Spanish', 1, 'UNO'], ['Spanish', 2, 'DOS'], ['source', 3, 'THREE']])
+    assert.ok(kept.every(p => p.applied_at !== null))
+    assert.equal(await discardSuggestion(orgA, sequence.id, kept[0].id), false)
+
+    // Proposing again on an applied line opens a new proposal beside the old one.
+    await proposeEdits(orgA, sequence.id, ana.id, [{ lang: 'Spanish', index: 1, text: 'Uno.' }])
+    assert.deepEqual((await listSuggestions(orgA, sequence.id)).map(p => p.text), ['Uno.'])
+    assert.equal((await listProposals(orgA, sequence.id)).filter(p => p.cue_index === 1).length, 2)
+    await proposeEdits(orgA, sequence.id, ana.id, [{ lang: 'Spanish', index: 1, text: 'UNO' }])
 
     const numbered = (await listVersions(orgA, sequence.id)).filter(v => v.milestone !== null)
     assert.deepEqual(numbered.map(v => v.milestone), [2, 1])
@@ -205,6 +219,7 @@ describe('client feedback against a live database', { skip: !HAS_DB && 'DATABASE
     const [mine] = (await proposeEdits(orgA, a.sequence.id, a.ana.id, [{ lang: 'Spanish', index: 1, text: 'UNO' }])) ?? []
 
     assert.equal((await listSuggestions(orgB, a.sequence.id)).length, 0)
+    assert.equal((await listProposals(orgB, a.sequence.id)).length, 0)
     assert.equal(await countSuggestions(orgB, a.sequence.id), 0)
     assert.equal(await discardSuggestion(orgB, a.sequence.id, mine.id), false)
     assert.equal(await applyFeedback(orgB, a.sequence.id, user), null)

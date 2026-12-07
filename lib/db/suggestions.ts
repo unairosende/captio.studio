@@ -15,6 +15,10 @@ import { ConflictError, type SequenceRow } from './sequences.ts'
  *
  * Proposals point at cue numbers, and lib/db/comments.ts applyAnchorOps moves
  * them when a cue is split or deleted, in the same transaction as the cues.
+ *
+ * An applied proposal keeps its row, with `applied_at`, as the record of what
+ * the client changed: the editor paints those lines (listProposals). Pending is
+ * `applied_at is null`, and everything else here reads only those.
  */
 
 export interface SuggestionRow {
@@ -65,7 +69,8 @@ export async function proposeEdits(
     for (const e of edits) {
       await run(
         `delete from review_suggestions
-          where org_id = $1 and sequence_id = $2 and guest_id = $3 and lang = $4 and cue_index = $5`,
+          where org_id = $1 and sequence_id = $2 and guest_id = $3 and lang = $4 and cue_index = $5
+            and applied_at is null`,
         [requireOrg(orgId), sequenceId, guestId, e.lang, e.index],
       )
       const base = textOf(subtitles, translations, e.lang, e.index) ?? ''
@@ -83,31 +88,44 @@ export async function proposeEdits(
 
 /** Every pending proposal on a sequence, in sheet order, with who made it. */
 export async function listSuggestions(orgId: string, sequenceId: string): Promise<SuggestionRow[]> {
+  return proposals(orgId, sequenceId, true)
+}
+
+/**
+ * Every proposal the editor marks: those waiting and those already applied,
+ * which stay as the record of the lines the client changed. Team only: the
+ * client's own view reads listSuggestions.
+ */
+export async function listProposals(orgId: string, sequenceId: string): Promise<(SuggestionRow & { applied_at: string | null })[]> {
+  return proposals(orgId, sequenceId, false)
+}
+
+async function proposals(orgId: string, sequenceId: string, pendingOnly: boolean): Promise<(SuggestionRow & { applied_at: string | null })[]> {
   if (!isUuid(sequenceId)) return []
-  return query<SuggestionRow>(
-    `select s.id, s.lang, s.cue_index, s.text, s.base_text, s.guest_id, g.name as author_name, s.updated_at
+  return query(
+    `select s.id, s.lang, s.cue_index, s.text, s.base_text, s.guest_id, g.name as author_name, s.updated_at, s.applied_at
        from review_suggestions s
        join review_guests g on g.id = s.guest_id and g.org_id = s.org_id
-      where s.org_id = $1 and s.sequence_id = $2
+      where s.org_id = $1 and s.sequence_id = $2 and (not $3 or s.applied_at is null)
       order by s.cue_index, s.lang, s.updated_at`,
-    [requireOrg(orgId), sequenceId],
+    [requireOrg(orgId), sequenceId, pendingOnly],
   )
 }
 
 export async function countSuggestions(orgId: string, sequenceId: string): Promise<number> {
   if (!isUuid(sequenceId)) return 0
   const rows = await query<{ n: number }>(
-    `select count(*)::int as n from review_suggestions where org_id = $1 and sequence_id = $2`,
+    `select count(*)::int as n from review_suggestions where org_id = $1 and sequence_id = $2 and applied_at is null`,
     [requireOrg(orgId), sequenceId],
   )
   return rows[0]?.n ?? 0
 }
 
-/** The team says no to one proposal. */
+/** The team says no to one pending proposal. One already applied is history, not a proposal. */
 export async function discardSuggestion(orgId: string, sequenceId: string, id: string): Promise<boolean> {
   if (!isUuid(id) || !isUuid(sequenceId)) return false
   const rows = await query<{ id: string }>(
-    `delete from review_suggestions where org_id = $1 and sequence_id = $2 and id = $3 returning id`,
+    `delete from review_suggestions where org_id = $1 and sequence_id = $2 and id = $3 and applied_at is null returning id`,
     [requireOrg(orgId), sequenceId, id],
   )
   return rows.length > 0
@@ -122,7 +140,7 @@ export interface AppliedFeedback {
 
 /**
  * «Aplicar feedback»: every pending proposal written into the sequence in one
- * save, numbered.
+ * save, numbered, and marked applied.
  *
  * The first time, the sequence as it stood is kept first as v01, so the round
  * can always be undone by restoring it; the save with the feedback is v02, the
@@ -158,7 +176,7 @@ export async function applyFeedback(
       `select s.id, s.lang, s.cue_index, s.text, s.base_text, s.guest_id, g.name as author_name, s.updated_at
          from review_suggestions s
          join review_guests g on g.id = s.guest_id and g.org_id = s.org_id
-        where s.org_id = $1 and s.sequence_id = $2
+        where s.org_id = $1 and s.sequence_id = $2 and s.applied_at is null
           and ($3::uuid[] is null or s.id = any($3::uuid[]))
         order by s.updated_at`,
       [requireOrg(orgId), sequenceId, ids ? ids.filter(isUuid) : null],
@@ -166,9 +184,8 @@ export async function applyFeedback(
     if (!pending.length) return { sequence, milestone: 0, applied: 0 }
 
     const { subtitles, translations } = readCues(sequence.data)
-    const edits = pending
-      .filter(p => textOf(subtitles, translations, p.lang, p.cue_index) !== undefined)
-      .map(p => ({ lang: p.lang, index: p.cue_index, text: p.text }))
+    const landing = pending.filter(p => textOf(subtitles, translations, p.lang, p.cue_index) !== undefined)
+    const edits = landing.map(p => ({ lang: p.lang, index: p.cue_index, text: p.text }))
     const next = applyTextEdits(subtitles, translations, edits)
 
     const [{ last }] = await run<{ last: number }>(
@@ -192,8 +209,14 @@ export async function applyFeedback(
     const names = [...new Set(pending.map(p => p.author_name))].join(', ')
     await snapshot(milestone, `Feedback aplicado · ${edits.length === 1 ? '1 cambio' : `${edits.length} cambios`} de ${names}`)
 
+    // Kept, applied: the record of which lines the client changed. A proposal
+    // for a cue gone since went nowhere, so it goes.
     await run(
-      `delete from review_suggestions where org_id = $1 and sequence_id = $2 and id = any($3::uuid[])`,
+      `update review_suggestions set applied_at = now() where org_id = $1 and sequence_id = $2 and id = any($3::uuid[])`,
+      [requireOrg(orgId), sequenceId, landing.map(p => p.id)],
+    )
+    await run(
+      `delete from review_suggestions where org_id = $1 and sequence_id = $2 and id = any($3::uuid[]) and applied_at is null`,
       [requireOrg(orgId), sequenceId, pending.map(p => p.id)],
     )
     return { sequence: updated, milestone, applied: edits.length }

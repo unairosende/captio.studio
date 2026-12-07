@@ -31,12 +31,12 @@ export async function reviewState(orgId: string, sequenceId: string, guestId: st
   }>(
     `select l.created_at as last, l.proposals as last_proposals,
             (select count(*)::int from review_suggestions s
-              where s.org_id = $1 and s.sequence_id = $2 and s.guest_id = $3) as proposals,
+              where s.org_id = $1 and s.sequence_id = $2 and s.guest_id = $3 and s.applied_at is null) as proposals,
             (select count(*)::int from comments c
               where c.org_id = $1 and c.sequence_id = $2 and c.guest_id = $3
                 and c.created_at > coalesce(l.created_at, '-infinity')) as comments,
             exists (select 1 from review_suggestions s
-              where s.org_id = $1 and s.sequence_id = $2 and s.guest_id = $3
+              where s.org_id = $1 and s.sequence_id = $2 and s.guest_id = $3 and s.applied_at is null
                 and s.updated_at > coalesce(l.created_at, '-infinity')) as touched
        from (select 1) as one
        left join lateral (
