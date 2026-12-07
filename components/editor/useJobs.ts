@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 
-import { termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
+import { reopened, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 import { api, must } from '@/lib/api'
 import { decodeAudio } from '@/lib/audio/decode'
 import { langLabel, resolveLanguage } from '@/lib/lang'
@@ -108,7 +108,7 @@ export function useTranslate() {
   const spent = useSpent()
 
   async function start(lang: string) {
-    const { subtitles, srcLang, settings, sequenceId, projectId, setTranslateJob, setTranslation } =
+    const { subtitles, srcLang, settings, sequenceId, projectId, setTranslateJob, setTranslation, epoch } =
       useSubtitleStore.getState()
     const glossary = termsInForce(useSubtitleStore.getState())
     if (!lang || !subtitles.length) return
@@ -144,7 +144,14 @@ export function useTranslate() {
     // The rest still go to the model, with the corrected lines that most resemble each batch as examples.
     const like = correctionsLike(remembered)
 
+    // Opening another sequence stops the job: its words would land in that one.
+    const abandoned = () => {
+      setTranslateJob({ running: false, progress: 0, message: '', error: 'Se abrió otra secuencia; la traducción se detuvo sin aplicarse.' })
+      spent()
+    }
+
     for (let i = 0; i < todo.length; i += BATCH) {
+      if (reopened(epoch)) return abandoned()
       if (i > 0) {
         for (let c = Math.round(PAUSE / 1000); c > 0; c--) {
           setTranslateJob({ message: `Traduciendo… ${i}/${todo.length} — siguiente lote en ${c} s` })
@@ -195,6 +202,7 @@ export function useTranslate() {
       }
     }
 
+    if (reopened(epoch)) return abandoned()
     const result = subtitles.map(s => translated.get(s.index) ?? s)
     const recalled = subtitles.length - todo.length
     setTranslation(lang, result)
@@ -224,7 +232,8 @@ export function useTranscribe() {
    * and is asked for one. The language is the sequence's own, when it has one.
    */
   async function start() {
-    const { settings, srcLang, playback, setTranscribeJob, setMediaId, loadSubtitles, setSrcLang } = useSubtitleStore.getState()
+    const { settings, srcLang, playback, setTranscribeJob, setMediaId, loadSubtitles, setSrcLang, epoch } = useSubtitleStore.getState()
+    const elsewhere = 'Se abrió otra secuencia; la transcripción no se aplicó a esta.'
     const glossary = termsInForce(useSubtitleStore.getState())
     const file = playback?.file
     if (!file) return
@@ -256,6 +265,7 @@ export function useTranscribe() {
       // Remembered rather than used and forgotten: the save attaches it to the
       // sequence, and a translation names it as the material it belongs to.
       const mediaId = await uploadMedia(upload, uploadName, uploadType, playback)
+      if (reopened(epoch)) throw new Error(elsewhere)
       setMediaId(mediaId)
 
       setTranscribeJob({ message: 'Transcribiendo…', progress: 75 })
@@ -276,6 +286,7 @@ export function useTranscribe() {
       // timings so the boundaries obey the same rules as the quality checks.
       const segs = (data.segments as Subtitle[] | undefined) ?? []
       if (!segs.length) throw new Error('No se encontró voz — puede que el archivo esté en silencio')
+      if (reopened(epoch)) throw new Error(elsewhere)
       loadSubtitles(segs)
       // Left to detect, the language is now known: the sequence keeps it, so the source tab, the
       // translation prompts and the client's link all name it. A language somebody chose is never overruled.

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GlossaryEntry } from '@/lib/ai/prompt'
 import { api, send } from '@/lib/api'
 import { readSettings } from '@/lib/subtitles'
-import { changedSince, type Sent, useSubtitleStore } from '@/store/useSubtitleStore'
+import { changedSince, reopened, type Sent, useSubtitleStore } from '@/store/useSubtitleStore'
 import type { ProjectComment } from '@/types/comment'
 import type { Playback } from '@/types/media'
 import type { Subtitle, TranslationStore } from '@/types/subtitle'
@@ -93,6 +93,13 @@ export function useSave() {
     }
     const r = await send<{ sequence: Saved }>(id ? `/api/sequences/${id}` : '/api/sequences', payload, id ? 'PATCH' : 'POST')
 
+    // Another sequence was opened meanwhile: this answer is about the one left.
+    if (reopened(st.epoch)) {
+      flying.current = false
+      setBusy(false)
+      return
+    }
+
     if (!r.ok) {
       flying.current = false
       setBusy(false)
@@ -107,6 +114,7 @@ export function useSave() {
     }
 
     setBusy(false)
+    if (reopened(st.epoch)) { flying.current = false; return }
     const saved = r.json.sequence
     setConflict(false)
     setSavedAt(new Date())

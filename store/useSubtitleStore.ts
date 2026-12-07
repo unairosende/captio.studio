@@ -241,6 +241,13 @@ interface AppState {
   sequenceVersion: number | null
   /** Whether there is work here that is not in the database. */
   dirty: boolean
+  /**
+   * Which opening of a sequence this is, bumped by openSequence and newSequence.
+   * A save or a job notes it when it starts and drops its answer if it changed:
+   * otherwise the answer for the sequence that was left lands in the one now
+   * open — its id and version included, so the next autosave overwrites it.
+   */
+  epoch: number
 
   /**
    * The notes on the open sequence, as last read from the server.
@@ -389,10 +396,12 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
   sequenceName: 'Untitled',
   sequenceVersion: null,
   dirty: false,
+  epoch: 0,
   comments: [],
   anchorOps: [],
 
-  openSequence: s => set({
+  openSequence: s => set(st => ({
+    epoch: st.epoch + 1,
     subtitles: s.subtitles,
     translations: s.translations,
     backTranslations: {},
@@ -419,7 +428,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     // closed have nothing to do with the one being opened.
     comments: [],
     anchorOps: [],
-  }),
+  })),
 
   // The anchors that went with the save are done, so replaying them would move
   // every comment a second time. Anything changed while the request was in
@@ -441,7 +450,8 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
   // The glossary survives, because it belongs to the project rather than to the
   // sequence being left behind: starting reel two should not mean re-typing
   // every character's name.
-  newSequence: project => set({
+  newSequence: project => set(st => ({
+    epoch: st.epoch + 1,
     subtitles: [],
     translations: {},
     backTranslations: {},
@@ -464,7 +474,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     future: [],
     comments: [],
     anchorOps: [],
-  }),
+  })),
 
   setSequenceName: name => set({ sequenceName: name, dirty: true }),
 
@@ -676,3 +686,6 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
 /** The project's terms, its client's and the organisation's: what every check and every request obeys. */
 export const termsInForce = (s: Pick<AppState, 'glossary' | 'client' | 'org'>): GlossaryEntry[] =>
   mergeGlossaries(s.glossary, s.client?.glossary, s.org?.glossary)
+
+/** Whether another sequence has been opened since `epoch` was read: a job's answer is then not for this one. */
+export const reopened = (epoch: number): boolean => useSubtitleStore.getState().epoch !== epoch

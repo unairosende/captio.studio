@@ -2,7 +2,7 @@
 
 import type { ReviewNote } from '@/lib/ai/prompt'
 import { charStatus, qcFor, reflowText } from '@/lib/subtitles'
-import { termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
+import { reopened, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 
 import { must } from '@/lib/api'
 
@@ -65,6 +65,7 @@ export function usePasses() {
     s.setTranslateJob({ running: true, message: `Acortando ${toFix.length} cues…`, progress: 0, error: null })
     const BATCH = 15
     for (let i = 0; i < toFix.length; i += BATCH) {
+      if (reopened(s.epoch)) break
       const batch = toFix.slice(i, i + BATCH)
       try {
         const data = await must('/api/translate', {
@@ -82,6 +83,7 @@ export function usePasses() {
         })
         if (data.error) throw new Error(data.error)
         const parsed = data.translations as string[]
+        if (reopened(s.epoch)) break
         batch.forEach((c, j) => { if (parsed[j]) write(c.index, parsed[j]) })
         s.setTranslateJob({ progress: Math.round((i + batch.length) / toFix.length * 100) })
       } catch { break }
@@ -110,6 +112,7 @@ export function usePasses() {
 
     const BATCH = 30
     for (let i = 0; i < subs.length; i += BATCH) {
+      if (reopened(s.epoch)) break
       const batch = subs.slice(i, i + BATCH)
       try {
         const data = await must('/api/translate', {
@@ -132,6 +135,7 @@ export function usePasses() {
         })
         if (data.error) throw new Error(data.error)
         const parsed = data.translations as string[]
+        if (reopened(s.epoch)) break
         batch.forEach((c, j) => { if (parsed[j] && parsed[j] !== c.text) write(c.index, parsed[j]) })
         s.setTranslateJob({
           progress: Math.round((i + batch.length) / subs.length * 100),
@@ -201,6 +205,8 @@ export function usePasses() {
     // Written even when empty. "Nothing found" is a result, and a panel that
     // only ever appears when there is bad news would leave somebody who ran
     // the pass on clean work wondering whether it had run at all.
+    // Notes about the sequence that was left say nothing about the one open now.
+    if (reopened(s.epoch)) { s.setReviewJob({ running: false, message: '', progress: 0, error: null }); spent(); return }
     s.setReviewNotes(activeTab, found)
     s.setReviewJob({
       running: false,
@@ -248,6 +254,7 @@ export function usePasses() {
         return
       }
     }
+    if (reopened(s.epoch)) { s.setBackTranslateJob({ running: false, message: '', progress: 0, error: null }); spent(); return }
     s.setBackTranslation(lang, result)
     s.setBackTranslateJob({ running: false, message: 'Listo', progress: 100, error: null })
     spent()
