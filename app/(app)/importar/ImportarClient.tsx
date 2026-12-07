@@ -4,7 +4,8 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 
-import { send } from '@/lib/api'
+import { api, send } from '@/lib/api'
+import type { SequenceSummary } from '@/lib/db/sequences'
 import { keepImport, parseStoredImport, readImportHash, readStoredImport, subscribeImport } from '@/lib/portalImport'
 
 import s from './importar.module.css'
@@ -16,7 +17,9 @@ function subscribeHash(listener: () => void): () => void {
 
 /**
  * The video and the project it goes in: one already there, or a new one
- * named here.
+ * named here — unless the video is in captio already, from an earlier trip
+ * through here: then its sequence opens, or the list of them when there are
+ * several.
  *
  * The link leaves the address bar as soon as it is read — it is a key to the
  * video while it lasts — and waits in this tab; the editor of the project
@@ -31,6 +34,24 @@ export default function ImportarClient({ projects }: { projects: { id: string; n
   const fromLink = hash === null ? null : readImportHash(hash)
   // After a reload the address has nothing left, and the video still waits.
   const item = fromLink ?? parseStoredImport(stored)
+  const file = item?.video?.file
+
+  // The sequences already made from this very video, once asked.
+  const [found, setFound] = useState<{ file: string; sequences: SequenceSummary[] } | null>(null)
+  useEffect(() => {
+    if (!file) return
+    let live = true
+    void api<{ sequences: SequenceSummary[] }>(`/api/sequences?frameio=${file}`).then(r => {
+      if (!live) return
+      // Not found, or not asked: the choice of project, as before.
+      const sequences = r.ok ? r.json.sequences : []
+      // Replaced, so Back does not land here and send them straight on again.
+      if (sequences.length === 1) router.replace(`/translate?sequence=${sequences[0].id}`)
+      else setFound({ file, sequences })
+    })
+    return () => { live = false }
+  }, [file, router])
+  const many = found && found.file === file ? found.sequences : []
 
   const [name, setName] = useState('')
   const [creating, setCreating] = useState(false)
@@ -59,6 +80,9 @@ export default function ImportarClient({ projects }: { projects: { id: string; n
   }, [hash])
 
   if (hash === null) return null
+  // Said, not left blank: a database asleep can take seconds to answer.
+  const checking = Boolean(file) && found?.file !== file
+  const projectName = new Map(projects.map(p => [p.id, p.name]))
 
   return (
     <main className={s.page}>
@@ -69,28 +93,46 @@ export default function ImportarClient({ projects }: { projects: { id: string; n
               <h2>Importar un vídeo de Frame.io</h2>
             </div>
             <p className={s.name}>{item.name}</p>
-            {projects.length > 0 && (
+            {checking ? (
+              <p className={s.hint} role="status">Buscando si ya está en captio…</p>
+            ) : (
               <>
-                <span className="caps">¿En qué proyecto?</span>
-                <div className={s.list}>
-                  {projects.map(p => (
-                    <button key={p.id} type="button" className="row" disabled={creating} onClick={() => router.push(`/translate?project=${p.id}`)}>
-                      {p.name}
-                    </button>
-                  ))}
-                </div>
+                {many.length > 0 && (
+                  <>
+                    <span className="caps">Ya está en captio</span>
+                    <div className={s.list}>
+                      {many.map(q => (
+                        <button key={q.id} type="button" className="row" disabled={creating} onClick={() => router.push(`/translate?sequence=${q.id}`)}>
+                          {q.name} · {projectName.get(q.project_id) ?? 'otro proyecto'} · {new Date(q.updated_at).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {projects.length > 0 && (
+                  <>
+                    <span className="caps">{many.length > 0 ? 'O una secuencia nueva, ¿en qué proyecto?' : '¿En qué proyecto?'}</span>
+                    <div className={s.list}>
+                      {projects.map(p => (
+                        <button key={p.id} type="button" className="row" disabled={creating} onClick={() => router.push(`/translate?project=${p.id}`)}>
+                          {p.name}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                <form className={s.create} onSubmit={e => { e.preventDefault(); void create() }}>
+                  <label className="caps" htmlFor="importarNuevo">{projects.length ? 'O en un proyecto nuevo' : 'En un proyecto nuevo'}</label>
+                  <div className={s.createRow}>
+                    <input id="importarNuevo" className="field" value={name} placeholder="La película, la serie, la campaña…"
+                      aria-invalid={error ? true : undefined} onChange={e => { setName(e.target.value); setError(null) }} />
+                    <button type="submit" className="btn btn-primary" disabled={!name.trim()} aria-busy={creating || undefined}>Crear y abrir</button>
+                  </div>
+                  {error && <p className="err" role="alert">{error}</p>}
+                </form>
+                <p className={s.hint}>Se abre una secuencia nueva, y el vídeo se descarga cuando le des a Importar.</p>
               </>
             )}
-            <form className={s.create} onSubmit={e => { e.preventDefault(); void create() }}>
-              <label className="caps" htmlFor="importarNuevo">{projects.length ? 'O en un proyecto nuevo' : 'En un proyecto nuevo'}</label>
-              <div className={s.createRow}>
-                <input id="importarNuevo" className="field" value={name} placeholder="La película, la serie, la campaña…"
-                  aria-invalid={error ? true : undefined} onChange={e => { setName(e.target.value); setError(null) }} />
-                <button type="submit" className="btn btn-primary" disabled={!name.trim()} aria-busy={creating || undefined}>Crear y abrir</button>
-              </div>
-              {error && <p className="err" role="alert">{error}</p>}
-            </form>
-            <p className={s.hint}>Se abre una secuencia nueva, y el vídeo se descarga cuando le des a Importar.</p>
           </>
         ) : (
           <>

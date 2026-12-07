@@ -112,6 +112,25 @@ export async function listAllSequences(orgId: string, limit = 200): Promise<Sequ
   )
 }
 
+/**
+ * The sequences opened from one video in Keweke's portal — its exact version in
+ * Frame.io, as `settings.portal.file` keeps it — newest first: /importar opens
+ * the one already there instead of starting another.
+ *
+ * shortcut: reads the `data` of every sequence in the organisation to find the
+ * file; an expression index on (org_id, (data->'settings'->'portal'->>'file'))
+ * when that gets slow.
+ */
+export async function findPortalSequences(orgId: string, file: string): Promise<SequenceSummary[]> {
+  if (!isUuid(file)) return []
+  return query<SequenceSummary>(
+    `select ${SUMMARY_COLS} from sequences
+      where org_id = $1 and data -> 'settings' -> 'portal' ->> 'file' = $2
+      order by updated_at desc`,
+    [requireOrg(orgId), file.toLowerCase()],
+  )
+}
+
 export async function getSequence(orgId: string, id: string): Promise<SequenceRow | null> {
   return queryOne<SequenceRow>(`select * from sequences where org_id = $1 and id = $2`, [
     requireOrg(orgId),

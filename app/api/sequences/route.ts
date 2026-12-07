@@ -6,6 +6,7 @@ import { attachMedia } from '@/lib/db/media'
 import {
   UnknownProjectError,
   createSequence,
+  findPortalSequences,
   listAllSequences,
   listSequences,
 } from '@/lib/db/sequences'
@@ -22,8 +23,9 @@ import {
 const MAX_NAME = 200
 
 /**
- * `GET /api/sequences?project=<id>` for one project's tracks, or without the
- * parameter for everything the organisation has, newest first.
+ * `GET /api/sequences?project=<id>` for one project's tracks,
+ * `?frameio=<file id>` for those opened from that video in Keweke's portal, or
+ * without either for everything the organisation has, newest first.
  */
 export async function GET(req: NextRequest) {
   let ctx
@@ -34,12 +36,15 @@ export async function GET(req: NextRequest) {
   }
 
   const projectId = req.nextUrl.searchParams.get('project')
+  const frameio = req.nextUrl.searchParams.get('frameio')
 
   // Summaries, not cues. A list of twenty sequences should not ship twenty
   // subtitle tracks in order to draw a menu.
-  const sequences = projectId
-    ? await listSequences(ctx.orgId, projectId)
-    : await listAllSequences(ctx.orgId)
+  const sequences = frameio != null
+    ? await findPortalSequences(ctx.orgId, frameio)
+    : projectId
+      ? await listSequences(ctx.orgId, projectId)
+      : await listAllSequences(ctx.orgId)
 
   return NextResponse.json({ sequences })
 }
