@@ -21,6 +21,7 @@ const GUEST_ROUTES = [
   'sequences/[id]/comments/route.ts',
   'sequences/[id]/comments/[commentId]/route.ts',
   'sequences/[id]/edits/route.ts',
+  'sequences/[id]/submissions/route.ts',
   'sequences/[id]/versions/route.ts',
   'sequences/[id]/versions/[versionId]/route.ts',
 ]

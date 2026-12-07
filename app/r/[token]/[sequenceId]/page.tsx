@@ -12,6 +12,7 @@ import { listComments } from '@/lib/db/comments'
 import { getProject } from '@/lib/db/projects'
 import { registerGuest, sequenceInLink, touchGuest } from '@/lib/db/review-links'
 import { getSequence, listVersions } from '@/lib/db/sequences'
+import { reviewState } from '@/lib/db/submissions'
 import { sequencePlayback } from '@/lib/storage/playback'
 import { listSuggestions } from '@/lib/db/suggestions'
 import { readCues } from '@/lib/subtitles/data'
@@ -55,13 +56,14 @@ export default async function GuestReviewPage({ params, searchParams }: Props) {
 
   // The playback URL is signed here too, against the organisation the link
   // resolved to: a guest gets the picture without any route of their own for it.
-  const [sequence, project, comments, versions, playback, suggestions] = await Promise.all([
+  const [sequence, project, comments, versions, playback, suggestions, review] = await Promise.all([
     getSequence(link.org_id, sequenceId),
     getProject(link.org_id, link.project_id),
     listComments(link.org_id, sequenceId),
     listVersions(link.org_id, sequenceId, { numberedOnly: true }),
     sequencePlayback(link.org_id, sequenceId),
     listSuggestions(link.org_id, sequenceId),
+    reviewState(link.org_id, sequenceId, guest.id),
     touchGuest(link.org_id, guest.id),
   ])
   if (!sequence || !project) notFound()
@@ -77,6 +79,7 @@ export default async function GuestReviewPage({ params, searchParams }: Props) {
       self={{ guestId: guest.id, name: guest.name }}
       guestToken={vouched ? signGuestReturn(link.id, guest.id, undefined, PORTAL_FRAME_EXPIRY_SECONDS) : undefined}
       canEdit={link.can_edit}
+      sent={review.changed ? null : review.last}
       canRestore={false}
       // A link to one sequence has no project page to go back to.
       back={link.sequence_id ? undefined : `/r/${token}`}

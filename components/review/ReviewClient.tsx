@@ -73,6 +73,8 @@ export interface ReviewProps {
   playback: Playback | null
   /** A cue to scroll to on arrival — the one an email was about. */
   focusCue?: number
+  /** When this client last pressed «Enviar revisión», while nothing of theirs has changed since. */
+  sent?: string | null
 }
 
 /** Saves wait this long after the last change, so a sentence typed across two cells is one request. */
@@ -150,6 +152,13 @@ export default function ReviewClient(props: ReviewProps) {
   const [error, setError] = useState<string | null>(null)
   const [edited, setEdited] = useState(() =>
     new Set<string>(proposing ? props.suggestions.map(p => cellKey(p.cue_index, p.lang)) : []))
+
+  // «Enviar revisión»: the client's way of saying they are done. Anything they
+  // change afterwards makes it sendable again.
+  const [sentAt, setSentAt] = useState(props.sent ?? null)
+  const [sentNote, setSentNote] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+  const unsend = () => { setSentAt(null); setSentNote(null) }
 
   const authHeaders = useMemo(() => {
     const h: Record<string, string> = {}
@@ -257,11 +266,33 @@ export default function ReviewClient(props: ReviewProps) {
     if (before === undefined || before === text) return
 
     const edit: TextEdit = { lang, index, text }
+    unsend()
     setCues(c => applyLocally(c, edit))
     pending.current.set(`${index}|${lang}`, edit)
     setUnsaved(pending.current.size)
     setEdited(set => new Set(set).add(`${index}|${lang}`))
     schedule()
+  }
+
+  async function submitReview() {
+    setSending(true)
+    setError(null)
+    // What is still waiting to be saved goes first: the team is told about it.
+    if (pending.current.size) await flush()
+    if (pending.current.size) { setSending(false); return }
+    const r = await send<{ at: string; repeat: boolean; proposals: number; comments: number }>(
+      `/api/sequences/${sequence.id}/submissions`, {}, 'POST', authHeaders)
+    setSending(false)
+    if (!r.ok) { setError(r.error); return }
+    const { proposals, comments: notes } = r.json
+    const parts = [
+      proposals ? plural(proposals, 'corrección', 'correcciones') : '',
+      notes ? plural(notes, 'comentario nuevo', 'comentarios nuevos') : '',
+    ].filter(Boolean)
+    setSentAt(r.json.at)
+    setSentNote(r.json.repeat
+      ? 'Ya la habías enviado y no has cambiado nada desde entonces.'
+      : `Revisión enviada: el equipo ha recibido un aviso ${parts.length ? `con ${parts.join(' y ')}` : 'de que no propones cambios'}. Si cambias algo más, vuelve a enviarla.`)
   }
 
   useEffect(() => {
@@ -409,7 +440,7 @@ export default function ReviewClient(props: ReviewProps) {
           cueIndex={openCue.index}
           lang={openCue.lang}
           comments={comments}
-          onChange={setComments}
+          onChange={list => { setComments(list); if (proposing) unsend() }}
           isMine={c => (self.userId ? c.author_id === self.userId : c.guest_id === self.guestId)}
           authHeaders={authHeaders}
           onClose={() => setOpenCue(null)}
@@ -446,6 +477,17 @@ export default function ReviewClient(props: ReviewProps) {
             Versiones{numbered.length ? ` · ${numbered.length}` : ''}
           </button>
           <span className={s.who}>{self.name}</span>
+          {proposing && (
+            <button
+              className="btn btn-primary"
+              title="Avisa al equipo de que has terminado. Lo que corriges y comentas ya se guarda solo."
+              aria-busy={sending || undefined}
+              disabled={sending || saving || conflict || Boolean(sentAt)}
+              onClick={() => void submitReview()}
+            >
+              {sentAt ? `✓ Enviada · ${when(sentAt)}` : 'Enviar revisión'}
+            </button>
+          )}
         </div>
       </header>
 
@@ -473,11 +515,17 @@ export default function ReviewClient(props: ReviewProps) {
         </div>
       </div>
 
-      {proposing && canEdit && (
+      {proposing && !sentNote && (
         <p className={s.proposeNote}>
-          Lo que corrijas queda como propuesta hasta que el equipo la aplique. Las líneas propuestas llevan una marca a la izquierda.
+          {canEdit
+            ? 'Lo que corrijas queda como propuesta hasta que el equipo la aplique; las líneas propuestas llevan una marca a la izquierda. '
+            : 'Comenta cualquier línea con su «+». '}
+          Todo se guarda solo. {sentAt
+            ? 'Ya enviaste la revisión; si cambias algo más, vuelve a enviarla.'
+            : 'Cuando termines, pulsa «Enviar revisión» para avisar al equipo.'}
         </p>
       )}
+      {sentNote && <p className={s.sent} role="status">✓ {sentNote}</p>}
       {conflict && (
         <div className={s.notice} role="alert">
           Alguien guardó esta secuencia después de que la abrieras. Recarga para ver su versión: lo que no

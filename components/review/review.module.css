@@ -75,6 +75,8 @@
 
 /* Al cliente: lo que corrige es una propuesta. Neutro: no es un error ni un aviso de calidad. */
 .proposeNote { flex: none; margin: 0; padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--line); background: var(--s1); color: var(--ink-2); font-size: var(--fs-sm); }
+/* «Enviar revisión» ha llegado: que se vea desde lejos, como el «En el portal» del editor. */
+.sent { flex: none; margin: 0; padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--line); background: var(--ok-bg); color: var(--ok); font-size: var(--fs-sm); }
 
 .body { flex: 1; min-height: 0; display: flex; }
 

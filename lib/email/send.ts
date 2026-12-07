@@ -172,6 +172,44 @@ export function commentEmail(input: {
 }
 
 /**
+ * A client has finished reviewing a sequence and said so («Enviar revisión»).
+ *
+ * The one mail a client's corrections ever produce: each correction is saved
+ * silently, and this says what is waiting. Names are user input and escaped.
+ */
+export function reviewSubmittedEmail(input: {
+  guestName: string
+  projectName: string
+  sequenceName: string
+  proposals: number
+  comments: number
+  url: string
+}): Omit<Mail, 'to'> {
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  const parts = [
+    input.proposals ? count(input.proposals, 'corrección por aplicar', 'correcciones por aplicar') : '',
+    input.comments ? count(input.comments, 'comentario nuevo', 'comentarios nuevos') : '',
+  ].filter(Boolean)
+  const what = parts.length ? `Deja ${parts.join(' y ')}.` : 'No propone ningún cambio.'
+  const who = esc(input.guestName)
+  const seq = esc(input.sequenceName)
+
+  return {
+    subject: `${input.guestName} ha terminado de revisar «${input.sequenceName}»`,
+    text: [
+      `${input.guestName} ha terminado de revisar los subtítulos de «${input.sequenceName}» (${input.projectName}). ${what}`,
+      '',
+      `Verlo y aplicar el feedback: ${input.url}`,
+    ].join('\n'),
+    html: layout(
+      `Revisión terminada: «${seq}»`,
+      `<strong>${who}</strong> ha terminado de revisar los subtítulos de <strong>${seq}</strong> (${esc(input.projectName)}). ${esc(what)}`,
+      { url: esc(input.url), label: 'Ver la revisión' },
+    ),
+  }
+}
+
+/**
  * The way back into a review for an address that already signs on the link.
  *
  * Sent to the address rather than opened on the spot, so only its owner goes

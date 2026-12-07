@@ -1,7 +1,7 @@
 import type { Actor } from '../auth/actor.ts'
 import type { CommentRow } from '../db/comments.ts'
 import { guestRecipients, recentlyCommented, userRecipients } from '../db/recipients.ts'
-import { commentEmail, sendMail } from '../email/send.ts'
+import { commentEmail, reviewSubmittedEmail, sendMail } from '../email/send.ts'
 
 /**
  * Tell the people in the conversation that somebody said something.
@@ -52,5 +52,38 @@ export async function notifyComment(input: {
     // The comment is saved. A notification that failed is a line in the log,
     // not a reason to tell the author their note did not land.
     console.error('comment notification failed', err)
+  }
+}
+
+/**
+ * Tell the team a client has finished reviewing a sequence («Enviar revisión»).
+ *
+ * The same people a client's comment reaches — whoever made the sequence or
+ * commented on it, else whoever made the link, else the admins — with the
+ * review view, where the proposals wait to be applied. Never throws: the
+ * client's review is recorded whether or not the mail goes.
+ */
+export async function notifySubmission(input: {
+  actor: Extract<Actor, { kind: 'guest' }>
+  sequence: { id: string; name: string }
+  projectName: string
+  proposals: number
+  comments: number
+}): Promise<void> {
+  const { actor, sequence } = input
+  try {
+    const users = await userRecipients(actor.orgId, sequence.id, { author_id: null, guest_id: actor.guestId }, actor.linkId)
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+    const mail = reviewSubmittedEmail({
+      guestName: actor.name,
+      projectName: input.projectName,
+      sequenceName: sequence.name,
+      proposals: input.proposals,
+      comments: input.comments,
+      url: `${appUrl}/review/${sequence.id}`,
+    })
+    await Promise.all(users.map(u => sendMail({ to: u.email, ...mail })))
+  } catch (err) {
+    console.error('review submission notification failed', err)
   }
 }

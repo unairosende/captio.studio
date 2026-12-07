@@ -42,6 +42,7 @@ const TENANT_TABLES = [
   'billed_material',
   'review_suggestions',
   'billing_customers',
+  'review_submissions',
 ]
 
 /**
