@@ -186,6 +186,29 @@ describe('the minutes a plan includes', { skip: !HAS_DB && 'DATABASE_URL not set
     assert.equal(await trialMediaSeconds(org), 9_900)
   })
 
+  it('turns the month over at midnight in Spain, not in UTC', async () => {
+    const solo = `test_org_${randomBytes(6).toString('hex')}`
+    await newOrg(solo)
+    try {
+      const early = await newMedia(solo, 60)
+      const late = await newMedia(solo, 120)
+      await billMedia(solo, early, 60)
+      await billMedia(solo, late, 120)
+      // Half an hour either side of midnight on the 1st, Madrid time: before
+      // UTC's month began, so a UTC cut put both in the month gone.
+      await query(
+        `update billed_material
+            set billed_at = date_trunc('month', now(), 'Europe/Madrid')
+                            + case when media_id = $2 then interval '-30 minutes' else interval '30 minutes' end
+          where org_id = $1`,
+        [solo, early],
+      )
+      assert.equal(await currentMonthMediaSeconds(solo), 120)
+    } finally {
+      await query('delete from "organization" where id = $1', [solo])
+    }
+  })
+
   it('keeps one organisation’s month out of another’s', async () => {
     const other = `test_org_${randomBytes(6).toString('hex')}`
     const otherProject = await newOrg(other)

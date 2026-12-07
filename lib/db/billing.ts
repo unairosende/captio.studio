@@ -1,5 +1,12 @@
 import { query, queryOne, requireOrg, transaction } from './client.ts'
 
+/**
+ * Where a month starts. The customers are in Spain, and the database clock is
+ * UTC: cut there, the minutes of a new month only arrived at one or two in the
+ * morning of the 1st, and a job at 00:30 counted against the month just gone.
+ */
+export const BILLING_TZ = 'Europe/Madrid'
+
 // ── Subscriptions ──────────────────────────────────────────────────────────
 
 export type SubscriptionStatus = 'active' | 'trialing' | 'past_due' | 'canceled' | 'incomplete'
@@ -213,7 +220,7 @@ export interface UsageByMonth {
 
 export async function usageByMonth(orgId: string, months = 12): Promise<UsageByMonth[]> {
   return query<UsageByMonth>(
-    `select to_char(date_trunc('month', created_at), 'YYYY-MM') as month,
+    `select to_char(created_at at time zone $3, 'YYYY-MM') as month,
             kind,
             model,
             sum(units_in)  as units_in,
@@ -223,12 +230,12 @@ export async function usageByMonth(orgId: string, months = 12): Promise<UsageByM
             count(*)       as calls
        from usage_events
       where org_id = $1
-        and created_at >= date_trunc('month', now()) - make_interval(months => $2::int)
+        and created_at >= date_trunc('month', now(), $3) - make_interval(months => $2::int)
       group by month, kind, model
       -- Named rather than ordinal: ordering by a position means the next column
       -- added above this line quietly sorts the report by something else.
       order by month desc, cost_usd desc`,
-    [requireOrg(orgId), months],
+    [requireOrg(orgId), months, BILLING_TZ],
   )
 }
 
@@ -313,8 +320,8 @@ export async function holdMedia(
          from billed_material
         where org_id = $1
           and (held_until is null or held_until > now())
-          and ($2::boolean or billed_at >= date_trunc('month', now()))`,
-      [requireOrg(orgId), since === 'ever'],
+          and ($2::boolean or billed_at >= date_trunc('month', now(), $3))`,
+      [requireOrg(orgId), since === 'ever', BILLING_TZ],
     )
     if (!fits(used.total)) return false
 
@@ -427,9 +434,9 @@ export async function currentMonthMediaSeconds(orgId: string): Promise<number> {
   const row = await queryOne<{ total: string }>(
     `select coalesce(sum(seconds), 0) as total
        from billed_material
-      where org_id = $1 and billed_at >= date_trunc('month', now())
+      where org_id = $1 and billed_at >= date_trunc('month', now(), $2)
         and (held_until is null or held_until > now())`,
-    [requireOrg(orgId)],
+    [requireOrg(orgId), BILLING_TZ],
   )
   return Number(row?.total ?? 0)
 }
@@ -464,8 +471,8 @@ export async function currentMonthCostUsd(orgId: string): Promise<number> {
   const row = await queryOne<{ total: string }>(
     `select coalesce(sum(cost_usd), 0) as total
        from usage_events
-      where org_id = $1 and created_at >= date_trunc('month', now())`,
-    [requireOrg(orgId)],
+      where org_id = $1 and created_at >= date_trunc('month', now(), $2)`,
+    [requireOrg(orgId), BILLING_TZ],
   )
   return Number(row?.total ?? 0)
 }
