@@ -108,3 +108,13 @@ export const ScreenIcon = () => (
 export const FoldIcon = () => (
   <Svg><path d="M10 4 6 8l4 4" /></Svg>
 )
+
+/** An arrow turning back: the last correction, undone. */
+export const UndoIcon = () => (
+  <Svg><path d="M5 3.5 2 6.5l3 3" /><path d="M2 6.5h7.5a4 4 0 0 1 0 8H7" /></Svg>
+)
+
+/** The same arrow turning forward: the correction, done again. */
+export const RedoIcon = () => (
+  <Svg><path d="M11 3.5l3 3-3 3" /><path d="M14 6.5H6.5a4 4 0 0 0 0 8H9" /></Svg>
+)

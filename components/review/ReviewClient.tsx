@@ -6,7 +6,7 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState }
 import { createPortal } from 'react-dom'
 
 import CommentsPanel from '@/components/comments/CommentsPanel'
-import { FoldIcon, PanelRightIcon, PopOutIcon, ScreenIcon } from '@/components/editor/icons'
+import { FoldIcon, PanelRightIcon, PopOutIcon, RedoIcon, ScreenIcon, UndoIcon } from '@/components/editor/icons'
 import Player from '@/components/video/Player'
 import { openPopout } from '@/components/video/popout'
 import { api, send } from '@/lib/api'
@@ -239,6 +239,14 @@ export default function ReviewClient(props: ReviewProps) {
     return out
   }, [cues, langs])
 
+  // What the team had on each line when the page opened: where «volver al
+  // original» takes a line back to.
+  const original = useMemo(() => {
+    const out: Record<string, Map<number, string>> = { [SOURCE]: new Map(sequence.subtitles.map(c => [c.index, c.text])) }
+    for (const [lang, track] of Object.entries(sequence.translations)) out[lang] = new Map(track.map(c => [c.index, c.text]))
+    return out
+  }, [sequence.subtitles, sequence.translations])
+
   // Open notes per cell, and per cue for the ones written on no language.
   const openOn = useMemo(() => {
     const m = new Map<string, number>()
@@ -322,19 +330,88 @@ export default function ReviewClient(props: ReviewProps) {
     flushRef.current = () => void flush()
   }, [flush])
 
+  // A row lit for a moment: the one an email was about, or one just undone.
+  const [highlight, setHighlight] = useState<number | null>(focusCue ?? null)
+
+  /** One line's new words: on screen at once, on the server within seconds. */
+  function write(lang: string, index: number, text: string) {
+    const edit: TextEdit = { lang, index, text }
+    const key = cellKey(index, lang)
+    unsend()
+    setCues(c => applyLocally(c, edit))
+    pending.current.set(key, edit)
+    setUnsaved(pending.current.size)
+    // Back to the team's words, the line is no longer a correction.
+    setEdited(set => {
+      const next = new Set(set)
+      if (text === original[lang]?.get(index)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+    schedule()
+  }
+
+  // ── Undo ───────────────────────────────────────────────────────────────────
+  // Every line corrected here can be taken back, the newest first, with ⌘Z or
+  // the arrow in the bar. What is typed is saved within seconds, so without
+  // this a slip had to be retyped from memory. Going back is one more
+  // correction, and one that matches the team's words withdraws the proposal
+  // (lib/db/suggestions.ts). Inside a text box ⌘Z is the box's own: letters.
+  type Step = { lang: string; index: number; before: string; after: string }
+  const [past, setPast] = useState<Step[]>([])
+  const [future, setFuture] = useState<Step[]>([])
+
   function commit(lang: string, index: number, text: string) {
     setEditing(null)
     const before = byLang[lang]?.get(index)
     if (before === undefined || before === text) return
-
-    const edit: TextEdit = { lang, index, text }
-    unsend()
-    setCues(c => applyLocally(c, edit))
-    pending.current.set(`${index}|${lang}`, edit)
-    setUnsaved(pending.current.size)
-    setEdited(set => new Set(set).add(`${index}|${lang}`))
-    schedule()
+    setPast(p => [...p, { lang, index, before, after: text }])
+    setFuture([])
+    write(lang, index, text)
   }
+
+  /** The line that changed, in sight for a moment: it may be off screen, or in a folded column. */
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  function reveal(step: Step) {
+    if (!openCols.has(step.lang)) unfold(step.lang)
+    setHighlight(step.index)
+    requestAnimationFrame(() => document.getElementById(`cue-${step.index}`)?.scrollIntoView({ block: 'nearest' }))
+    if (flashTimer.current) clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => setHighlight(null), 1500)
+  }
+  function undo() {
+    const step = past.at(-1)
+    if (!step || conflict) return
+    setPast(p => p.slice(0, -1))
+    setFuture(f => [...f, step])
+    write(step.lang, step.index, step.before)
+    reveal(step)
+  }
+  function redo() {
+    const step = future.at(-1)
+    if (!step || conflict) return
+    setFuture(f => f.slice(0, -1))
+    setPast(p => [...p, step])
+    write(step.lang, step.index, step.after)
+    reveal(step)
+  }
+  const keys = useRef({ undo, redo })
+  useEffect(() => { keys.current = { undo, redo } })
+  useEffect(() => {
+    if (!canEdit) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+      const k = e.key.toLowerCase()
+      const again = (k === 'z' && e.shiftKey) || (k === 'y' && e.ctrlKey && !e.shiftKey)
+      if (k !== 'z' && !again) return
+      if ((e.target as Element | null)?.closest?.('input, textarea, [contenteditable="true"]')) return
+      e.preventDefault()
+      if (again) keys.current.redo()
+      else keys.current.undo()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [canEdit])
 
   async function submitReview() {
     setSending(true)
@@ -423,7 +500,6 @@ export default function ReviewClient(props: ReviewProps) {
   }, [popup])
 
   // ── Arriving from an email ─────────────────────────────────────────────────
-  const [highlight, setHighlight] = useState<number | null>(focusCue ?? null)
   useEffect(() => {
     if (focusCue === undefined) return
     document.getElementById(`cue-${focusCue}`)?.scrollIntoView({ block: 'center' })
@@ -607,6 +683,28 @@ export default function ReviewClient(props: ReviewProps) {
           <button aria-pressed={filter === 'open'} onClick={() => setFilter('open')}>Con notas abiertas · {cuesWithOpen.size}</button>
           <button aria-pressed={filter === 'edited'} onClick={() => setFilter('edited')}>Corregidas · {cuesEdited.size}</button>
         </div>
+        {canEdit && (
+          <>
+            <button
+              className="btn btn-quiet btn-icon"
+              aria-label="Deshacer la última corrección"
+              title={past.length ? `Deshacer la línea ${past[past.length - 1].index} (⌘Z · Ctrl+Z)` : 'Nada que deshacer'}
+              disabled={!past.length || conflict}
+              onClick={undo}
+            >
+              <UndoIcon />
+            </button>
+            <button
+              className="btn btn-quiet btn-icon"
+              aria-label="Rehacer la corrección"
+              title={future.length ? `Rehacer la línea ${future[future.length - 1].index} (⇧⌘Z · Ctrl+Y)` : 'Nada que rehacer'}
+              disabled={!future.length || conflict}
+              onClick={redo}
+            >
+              <RedoIcon />
+            </button>
+          </>
+        )}
         <span className={s.spacer} />
         {playback && (popup ? (
           <button className="btn btn-quiet" onClick={dock}><PopOutIcon />En otra ventana · traer aquí</button>
@@ -625,7 +723,7 @@ export default function ReviewClient(props: ReviewProps) {
       {proposing && !sentNote && (
         <p className={s.proposeNote}>
           {canEdit
-            ? 'Lo que corrijas queda como propuesta hasta que el equipo la aplique; las líneas propuestas llevan una marca a la izquierda. '
+            ? 'Lo que corrijas queda como propuesta hasta que el equipo la aplique; las líneas propuestas llevan una marca a la izquierda. Si te equivocas, ⌘Z (Ctrl+Z) o la flecha de arriba lo deshacen, y ↺ devuelve una línea a como estaba. '
             : 'Comenta cualquier línea con su «+». '}
           Todo se guarda solo. {sentAt
             ? 'Ya enviaste la revisión; si cambias algo más, vuelve a enviarla.'
@@ -759,6 +857,8 @@ export default function ReviewClient(props: ReviewProps) {
                   const open = openOn.get(`${cue.index}|${lang === SOURCE ? '' : lang}`) ?? 0
                   const editable = canEdit && text !== undefined && !isEditing
                   const proposal = proposing ? undefined : proposedOn.get(cellKey(cue.index, lang))
+                  const was = original[lang]?.get(cue.index)
+                  const changed = canEdit && text !== undefined && was !== undefined && text !== was
                   return (
                     <div
                       key={lang}
@@ -781,7 +881,7 @@ export default function ReviewClient(props: ReviewProps) {
                         // re-rendered every row of the sheet.
                         <textarea
                           className={`field ${s.edit}`}
-                          autoFocus
+                          ref={focusAtEnd}
                           defaultValue={text}
                           rows={rowsFor(text ?? '')}
                           aria-label={`${label(lang)}, cue ${cue.index}`}
@@ -794,6 +894,18 @@ export default function ReviewClient(props: ReviewProps) {
                         />
                       ) : (
                         <div className={s.text}>{text === undefined ? '—' : text}</div>
+                      )}
+                      {/* While a corrected line is rewritten, what the team had stays in sight. */}
+                      {isEditing && changed && <p className={s.was}>Original: {was}</p>}
+                      {!isEditing && changed && (
+                        <button
+                          className={`btn btn-quiet btn-icon ${s.cellRevert}${lang === SOURCE ? ` ${s.cellRevertTop}` : ''}`}
+                          aria-label={`Volver al original del ${label(lang)}, cue ${cue.index}`}
+                          title={`Volver al original: «${was}»`}
+                          onClick={e => { e.stopPropagation(); commit(lang, cue.index, was) }}
+                        >
+                          <UndoIcon />
+                        </button>
                       )}
                       {!isEditing && lang !== SOURCE && (
                         <button
@@ -966,3 +1078,15 @@ export default function ReviewClient(props: ReviewProps) {
 
 /** As many rows as the text has lines, and one to type into. */
 const rowsFor = (text: string) => Math.max(2, text.split('\n').length + 1)
+
+/**
+ * Focus with the caret at the end, where a correction usually goes, not before
+ * the first letter. A ref and not autoFocus plus onFocus: React never fires
+ * onFocus for the focus autoFocus gives. Declared out here so it runs once, on
+ * mount, and not on every render.
+ */
+function focusAtEnd(el: HTMLTextAreaElement | null) {
+  if (!el) return
+  el.focus()
+  el.setSelectionRange(el.value.length, el.value.length)
+}

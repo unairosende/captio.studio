@@ -228,6 +228,10 @@ button.colName:hover > svg { opacity: .5; }
 .text { white-space: pre-wrap; word-break: break-word; }
 .edit { font-size: var(--fs-md); }
 .cellBadge { position: absolute; top: var(--sp-2); right: var(--sp-2); }
+/* Bajo el botón de comentar: la línea corregida vuelve a lo que puso el equipo. */
+.cellRevert { position: absolute; top: calc(var(--sp-2) + 26px); right: 6px; width: 24px; height: 24px; color: var(--ink-3); }
+.cellRevertTop { top: 6px; }
+.was { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); color: var(--ink-3); white-space: pre-wrap; word-break: break-word; }
 .quiet { opacity: .35; }
 .row:hover .quiet, .quiet:focus-visible { opacity: 1; }
 

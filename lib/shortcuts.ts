@@ -38,6 +38,15 @@ export const SHORTCUTS: ShortcutGroup[] = [
     ],
   },
   {
+    title: 'La revisión del cliente',
+    items: [
+      { keys: '⌘Z', does: 'Deshacer la última línea corregida' },
+      { keys: '⇧⌘Z', does: 'Rehacerla' },
+      { keys: '⌘⏎', does: 'Confirmar la corrección' },
+      { keys: 'Esc', does: 'Descartar la corrección' },
+    ],
+  },
+  {
     title: 'La tabla',
     items: [
       { keys: '↑ ↓', does: 'Cue anterior y siguiente' },
