@@ -89,6 +89,16 @@ export default function CommentThread({
       : x)))
   }
 
+  // Deleting takes two presses: the first arms the button, which says what
+  // the second will do and disarms itself if nothing follows. A note is gone
+  // for good, and there is no undo for it.
+  const [armed, setArmed] = useState<string | null>(null)
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => setArmed(null), 4000)
+    return () => clearTimeout(t)
+  }, [armed])
+
   async function remove(c: ProjectComment) {
     const r = await api(`/api/sequences/${sequenceId}/comments/${c.id}`, { method: 'DELETE', headers: authHeaders })
     if (!r.ok) {
@@ -124,9 +134,12 @@ export default function CommentThread({
               {/* Only on your own, because only your own would be accepted —
                   offering the button to everyone is offering a 404. */}
               {isMine(c) && (
-                <button className="btn btn-danger" onClick={() => void remove(c)}
-                  title="Borrar este comentario">
-                  ✕
+                <button className="btn btn-danger"
+                  onClick={() => (armed === c.id ? void remove(c) : setArmed(c.id))}
+                  onBlur={() => setArmed(a => (a === c.id ? null : a))}
+                  aria-label={armed === c.id ? 'Pulsa otra vez para borrar este comentario' : 'Borrar este comentario'}
+                  title={armed === c.id ? 'Pulsa otra vez para borrarlo: no se puede deshacer' : 'Borrar este comentario'}>
+                  {armed === c.id ? '¿Borrar?' : '✕'}
                 </button>
               )}
             </div>
