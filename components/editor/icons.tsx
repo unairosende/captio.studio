@@ -93,3 +93,18 @@ export const MaximizeIcon = () => (
 export const RestoreIcon = () => (
   <Svg><path d="M13.5 2.5l-4 4M9.5 3v3.5H13M2.5 13.5l4-4M3 9.5h3.5V13" /></Svg>
 )
+
+/** An arrow leaving a frame: the picture, in a window of its own. */
+export const PopOutIcon = () => (
+  <Svg><path d="M9.5 2.5h4v4M13.5 2.5 8 8" /><path d="M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" /></Svg>
+)
+
+/** A screen with a line along its foot: the language whose words are on the picture. */
+export const ScreenIcon = () => (
+  <Svg><rect x="1.5" y="3" width="13" height="9.5" rx="1.5" /><path d="M5 9.5h6" /></Svg>
+)
+
+/** A chevron pointing left: a column, folding to a strip. */
+export const FoldIcon = () => (
+  <Svg><path d="M10 4 6 8l4 4" /></Svg>
+)

@@ -19,7 +19,9 @@ import Caption from './Caption'
  * follow along without re-rendering per frame.
  *
  * The element itself is the parent's, through the ref: the sheet seeks it
- * when a row is clicked, and that is the whole of the coupling.
+ * when a row is clicked, and that is the whole of the coupling. It may live in
+ * another window (components/video/popout.ts), so the clock is that window's:
+ * a page hidden behind its own popup gets no frames, and the line would stop.
  */
 interface Props {
   playback: Playback
@@ -27,9 +29,11 @@ interface Props {
   cues: Subtitle[]
   videoRef: RefObject<HTMLVideoElement | null>
   onActive?: (index: number | null) => void
+  /** Where a player that replaces another picks up — moved to its own window, or back. */
+  resume?: { time: number; playing: boolean } | null
 }
 
-export default function Player({ playback, cues, videoRef, onActive }: Props) {
+export default function Player({ playback, cues, videoRef, onActive, resume }: Props) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null)
   const activeRef = useRef<number | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -48,14 +52,15 @@ export default function Player({ playback, cues, videoRef, onActive }: Props) {
   // Follow the clock while it runs; the cleanup stops it on pause and unmount.
   useEffect(() => {
     if (!playing) return
+    const win = videoRef.current?.ownerDocument.defaultView ?? window
     let frame = 0
     const loop = () => {
       const video = videoRef.current
       if (video) show(video.currentTime)
-      frame = requestAnimationFrame(loop)
+      frame = win.requestAnimationFrame(loop)
     }
-    frame = requestAnimationFrame(loop)
-    return () => cancelAnimationFrame(frame)
+    frame = win.requestAnimationFrame(loop)
+    return () => win.cancelAnimationFrame(frame)
   }, [playing, show, videoRef])
 
   const active = activeIndex === null ? null : (cues.find(c => c.index === activeIndex) ?? null)
@@ -71,6 +76,12 @@ export default function Player({ playback, cues, videoRef, onActive }: Props) {
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => setPlaying(false)}
+        onLoadedMetadata={e => {
+          if (!resume) return
+          e.currentTarget.currentTime = resume.time
+          // Sound without a press of this window's own may be refused; then it waits on its play button.
+          if (resume.playing) e.currentTarget.play().catch(() => {})
+        }}
         // A seek while paused still moves the line under the picture.
         onSeeked={e => show(e.currentTarget.currentTime)}
       />

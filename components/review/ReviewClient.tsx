@@ -3,9 +3,12 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import CommentsPanel from '@/components/comments/CommentsPanel'
+import { FoldIcon, PanelRightIcon, PopOutIcon, ScreenIcon } from '@/components/editor/icons'
 import Player from '@/components/video/Player'
+import { openPopout } from '@/components/video/popout'
 import { api, send } from '@/lib/api'
 import type { VersionSummary } from '@/lib/db/sequences'
 import type { SuggestionRow } from '@/lib/db/suggestions'
@@ -34,8 +37,14 @@ import s from './review.module.css'
  * the token travels in a header on every request when it is there.
  *
  * With the picture beside the sheet when the sequence has one: the line under
- * the footage is the first translation on show, which is what is being
- * reviewed, and a click on a row's timecode takes the footage there.
+ * the footage is the language whose header was pressed — the first
+ * translation until then — and a click on a row's timecode takes the footage
+ * there. The picture folds away, or moves to a window of its own.
+ *
+ * Every language has a column, and a column folds to a strip. When more are
+ * open than fit, the sheet folds the ones touched longest ago, never the one
+ * on the picture: a sheet that scrolls sideways hides the language being
+ * compared, and that is the one thing a review is for.
  */
 
 export interface ReviewProps {
@@ -104,6 +113,16 @@ const overlay = (cues: Cues, list: SuggestionRow[]): Cues =>
 
 const cellKey = (index: number, lang: string) => `${index}|${lang}`
 
+// The sheet's columns, in px: the number, the time (with hours when the
+// footage runs past one), a language at its narrowest, a folded one.
+const NUM = 56
+const TC = 92
+const TC_HOURS = 116
+const MIN_COL = 220
+const STRIP = 40
+/** Below this the sheet is blocks, not columns (the container query in review.module.css). */
+const BLOCKS = 640
+
 /** v01, v02…: the numbered versions «Aplicar feedback» makes. Null for an ordinary save. */
 const vLabel = (v: { milestone: number | null }) => (v.milestone ? `v${String(v.milestone).padStart(2, '0')}` : null)
 
@@ -141,10 +160,45 @@ export default function ReviewClient(props: ReviewProps) {
     return src ? `${shortLang(src)} · original` : 'Original'
   }
 
-  // Two columns to start with: the original and the first translation. That is
-  // the comparison a review is, and the chips add the rest.
-  const [selected, setSelected] = useState<string[]>(() => langs.slice(0, 2))
-  const shownLangs = langs.filter(l => selected.includes(l))
+  // The strip's name: the code alone, which fits in it.
+  const short = (lang: string) => {
+    if (lang !== SOURCE) return shortLang(lang)
+    const src = knownSource(sequence.sourceLang)
+    return src ? shortLang(src) : 'Orig'
+  }
+
+  // Which columns are open: the ones wanted, the one touched last first, as
+  // many as fit. The language on the picture goes first while two fit.
+  const [wanted, setWanted] = useState<string[]>(() => langs)
+  const [onPicture, setOnPicture] = useState(() => langs[1] ?? SOURCE)
+  const [timeOpen, setTimeOpen] = useState(true)
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const [sheetWidth, setSheetWidth] = useState<number | null>(null)
+  useEffect(() => {
+    const el = sheetRef.current
+    if (!el) return
+    const watch = new ResizeObserver(([entry]) => setSheetWidth(entry.contentRect.width))
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [])
+  const hours = useMemo(() => cues.subtitles.some(c => srtToSec(c.end) >= 3600), [cues.subtitles])
+  const tcWidth = timeOpen ? (hours ? TC_HOURS : TC) : STRIP
+  // In blocks, a phone, width is no limit but height is: the original and the
+  // language being compared, as many lines a cue as before columns folded.
+  const fit = sheetWidth === null
+    ? langs.length
+    : sheetWidth <= BLOCKS
+      ? 2
+      : Math.max(1, Math.floor((sheetWidth - NUM - tcWidth - langs.length * STRIP) / (MIN_COL - STRIP)))
+  const first = props.playback && fit > 1 && wanted.includes(onPicture)
+    ? [onPicture, ...wanted.filter(l => l !== onPicture)]
+    : wanted
+  const openCols = new Set(first.slice(0, fit))
+  // From the order on screen, not the one stored: pressing a column that is
+  // open moves nothing else, and the one that gives way is the one touched
+  // longest ago.
+  const unfold = (lang: string) => setWanted([lang, ...first.filter(l => l !== lang)])
+  const fold = (lang: string) => setWanted(first.filter(l => l !== lang))
 
   const [filter, setFilter] = useState<'all' | 'open' | 'edited'>('all')
   const [openCue, setOpenCue] = useState<{ index: number; lang: string | null } | null>(null)
@@ -313,15 +367,60 @@ export default function ReviewClient(props: ReviewProps) {
   // ── The picture ────────────────────────────────────────────────────────────
   const videoRef = useRef<HTMLVideoElement>(null)
   const [playingCue, setPlayingCue] = useState<number | null>(null)
-  // What goes under the footage: the translation being reviewed, or the
-  // original when nothing else is on show.
-  const overlayLang = shownLangs.find(l => l !== SOURCE) ?? SOURCE
+  const overlayLang = onPicture
   const overlayCues = overlayLang === SOURCE ? cues.subtitles : (cues.translations[overlayLang] ?? [])
   const seekTo = (cue: Subtitle) => {
     const video = videoRef.current
     if (!video) return
     video.currentTime = srtToSec(cue.start)
   }
+  const showOnPicture = (lang: string) => { setOnPicture(lang); unfold(lang) }
+
+  // Folded, the picture stays mounted — paused, where it was. In a window of
+  // its own it is another element, so it is told where to pick up, and the
+  // same when it comes back.
+  const [videoFolded, setVideoFolded] = useState(false)
+  const [popup, setPopup] = useState<Window | null>(null)
+  const [resume, setResume] = useState<{ time: number; playing: boolean } | null>(null)
+  const here = () => {
+    const v = videoRef.current
+    return v ? { time: v.currentTime, playing: !v.paused } : null
+  }
+  const foldVideo = () => { videoRef.current?.pause(); setVideoFolded(true) }
+  function popOut() {
+    const win = openPopout(`Vídeo · ${sequence.name}`)
+    if (!win) {
+      setError('El navegador no ha dejado abrir otra ventana: permite las ventanas emergentes de esta página y vuelve a probar.')
+      return
+    }
+    setResume(here())
+    setVideoFolded(false)
+    setPopup(win)
+  }
+  function dock() {
+    setResume(here())
+    popup?.close()
+    setPopup(null)
+  }
+  useEffect(() => {
+    if (!popup) return
+    // Closed from its own title bar, the picture comes back beside the sheet.
+    const back = () => {
+      const v = videoRef.current
+      setResume(v ? { time: v.currentTime, playing: !v.paused } : null)
+      setPopup(null)
+    }
+    const poll = setInterval(() => { if (popup.closed) setPopup(null) }, 1000)
+    const leave = () => popup.close()
+    popup.addEventListener('pagehide', back)
+    window.addEventListener('pagehide', leave)
+    return () => {
+      clearInterval(poll)
+      popup.removeEventListener('pagehide', back)
+      window.removeEventListener('pagehide', leave)
+      popup.close()
+    }
+  }, [popup])
 
   // ── Arriving from an email ─────────────────────────────────────────────────
   const [highlight, setHighlight] = useState<number | null>(focusCue ?? null)
@@ -434,7 +533,9 @@ export default function ReviewClient(props: ReviewProps) {
   }
 
   // ── Render ─────────────────────────────────────────────────────────────────
-  const cols = `56px 132px repeat(${shownLangs.length}, minmax(220px, 1fr))`
+  const cols = [NUM, tcWidth].map(w => `${w}px`)
+    .concat(langs.map(l => (openCols.has(l) ? `minmax(${MIN_COL}px, 1fr)` : `${STRIP}px`)))
+    .join(' ')
   const status = saving ? 'Guardando…' : unsaved ? `${unsaved} sin guardar`
     : !canEdit ? 'Solo lectura'
       : !proposing ? 'Guardado'
@@ -499,28 +600,26 @@ export default function ReviewClient(props: ReviewProps) {
         </div>
       </header>
 
-      {/* Which languages are on the sheet, and which rows. */}
+      {/* Which rows, and where the picture is. The columns fold in their own headers. */}
       <div className={s.bar}>
-        <span className="caps">Comparar</span>
-        {langs.map(lang => {
-          const on = selected.includes(lang)
-          return (
-            <button
-              key={lang}
-              className="chip"
-              aria-pressed={on}
-              onClick={() => setSelected(sel => (on ? sel.filter(l => l !== lang) : [...sel, lang]))}
-            >
-              {label(lang)}
-            </button>
-          )
-        })}
-        <span className={s.spacer} />
         <div className="seg" role="group" aria-label="Qué filas enseñar">
           <button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Todas · {cues.subtitles.length}</button>
           <button aria-pressed={filter === 'open'} onClick={() => setFilter('open')}>Con notas abiertas · {cuesWithOpen.size}</button>
           <button aria-pressed={filter === 'edited'} onClick={() => setFilter('edited')}>Corregidas · {cuesEdited.size}</button>
         </div>
+        <span className={s.spacer} />
+        {playback && (popup ? (
+          <button className="btn btn-quiet" onClick={dock}><PopOutIcon />En otra ventana · traer aquí</button>
+        ) : (
+          <button
+            className="btn btn-quiet"
+            aria-pressed={!videoFolded}
+            title={videoFolded ? 'Mostrar el vídeo' : 'Plegar el vídeo'}
+            onClick={() => (videoFolded ? setVideoFolded(false) : foldVideo())}
+          >
+            <PanelRightIcon />Vídeo
+          </button>
+        ))}
       </div>
 
       {proposing && !sentNote && (
@@ -550,11 +649,52 @@ export default function ReviewClient(props: ReviewProps) {
 
       <div className={s.body}>
         {/* The sheet */}
-        <div className={s.sheet} style={{ '--cols': cols } as CSSProperties}>
+        <div ref={sheetRef} className={s.sheet} style={{ '--cols': cols } as CSSProperties}>
           <div className={s.sheetHead}>
-            <span>#</span>
-            <span>in · out</span>
-            {shownLangs.map(lang => <span key={lang} className={s.colHead}>{label(lang)}</span>)}
+            <span className={s.hNum}>#</span>
+            {timeOpen ? (
+              <div className={s.colHead}>
+                <span className={s.colName}>in</span>
+                <button className={`btn btn-quiet btn-icon ${s.fold}`} aria-label="Plegar los tiempos" title="Plegar los tiempos" onClick={() => setTimeOpen(false)}>
+                  <FoldIcon />
+                </button>
+              </div>
+            ) : (
+              <button className={s.strip} aria-label="Desplegar los tiempos" title="Desplegar los tiempos" onClick={() => setTimeOpen(true)}>in</button>
+            )}
+            {langs.map(lang => {
+              const shown = Boolean(playback) && lang === overlayLang
+              return openCols.has(lang) ? (
+                <div key={lang} className={s.colHead} data-picture={shown || undefined}>
+                  {playback ? (
+                    <button
+                      className={s.colName}
+                      aria-pressed={shown}
+                      title={shown ? 'Es el idioma que sale en el vídeo' : 'Ver este idioma en el vídeo'}
+                      onClick={() => showOnPicture(lang)}
+                    >
+                      <ScreenIcon />{label(lang)}
+                    </button>
+                  ) : (
+                    <span className={s.colName}>{label(lang)}</span>
+                  )}
+                  <button className={`btn btn-quiet btn-icon ${s.fold}`} aria-label={`Plegar ${label(lang)}`} title={`Plegar ${label(lang)}`} onClick={() => fold(lang)}>
+                    <FoldIcon />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  key={lang}
+                  className={s.strip}
+                  data-picture={shown || undefined}
+                  aria-label={`Desplegar ${label(lang)}`}
+                  title={`Desplegar ${label(lang)}${shown ? ' · sale en el vídeo' : ''}`}
+                  onClick={() => unfold(lang)}
+                >
+                  {short(lang)}
+                </button>
+              )
+            })}
           </div>
 
           {rows.length === 0 && (
@@ -588,15 +728,32 @@ export default function ReviewClient(props: ReviewProps) {
                     {total || '+'}
                   </button>
                 </div>
-                <button
-                  className={s.tc}
-                  disabled={!playback}
-                  title={playback ? 'Ir a este punto del vídeo' : undefined}
-                  onClick={() => seekTo(cue)}
-                >
-                  {cue.start}<br />{cue.end}
-                </button>
-                {shownLangs.map(lang => {
+                {timeOpen ? (
+                  <button
+                    className={s.tc}
+                    disabled={!playback}
+                    title={`${cue.start} → ${cue.end}${playback ? ' · ir a este punto del vídeo' : ''}`}
+                    onClick={() => seekTo(cue)}
+                  >
+                    {hours ? cue.start : cue.start.slice(3)}
+                  </button>
+                ) : (
+                  <div className={s.cell} data-folded onClick={() => setTimeOpen(true)} />
+                )}
+                {langs.map(lang => {
+                  if (!openCols.has(lang)) {
+                    // A strip: no words, but a line still says it was corrected.
+                    return (
+                      <div
+                        key={lang}
+                        className={s.cell}
+                        data-folded
+                        data-edited={edited.has(cellKey(cue.index, lang)) || undefined}
+                        data-proposed={!proposing && proposedOn.has(cellKey(cue.index, lang)) ? '' : undefined}
+                        onClick={() => unfold(lang)}
+                      />
+                    )
+                  }
                   const text = byLang[lang]?.get(cue.index)
                   const isEditing = editing?.index === cue.index && editing.lang === lang
                   const open = openOn.get(`${cue.index}|${lang === SOURCE ? '' : lang}`) ?? 0
@@ -612,6 +769,7 @@ export default function ReviewClient(props: ReviewProps) {
                       data-editable={editable || undefined}
                       data-edited={edited.has(cellKey(cue.index, lang)) || undefined}
                       data-proposed={proposal ? '' : undefined}
+                      data-picture={(Boolean(playback) && lang === overlayLang) || undefined}
                       title={proposal ? `Propuesta de ${proposal.author_name}: ${proposal.text}` : undefined}
                       onClick={() => {
                         if (!editable) return
@@ -770,13 +928,36 @@ export default function ReviewClient(props: ReviewProps) {
         )}
 
         {/* The picture, on the right as in the editor: the sheet is what is being worked on. */}
-        {playback && (
-          <aside className={s.picture}>
-            <Player playback={playback} cues={overlayCues} videoRef={videoRef} onActive={setPlayingCue} />
+        {playback && !popup && (
+          <aside className={s.picture} hidden={videoFolded} aria-label="Vídeo">
+            <div className={s.pictureHead}>
+              <span className={s.onPicture} title="El idioma que sale en el vídeo: pulsa otro en la cabecera de la hoja para cambiarlo">
+                <ScreenIcon />{label(overlayLang)}
+              </span>
+              <button className={`btn btn-quiet btn-icon ${s.popOutBtn}`} aria-label="Abrir el vídeo en otra ventana" title="Abrir el vídeo en otra ventana" onClick={popOut}>
+                <PopOutIcon />
+              </button>
+              <button className="btn btn-quiet btn-icon" aria-label="Plegar el vídeo" title="Plegar el vídeo" onClick={foldVideo}>
+                <PanelRightIcon />
+              </button>
+            </div>
+            <Player playback={playback} cues={overlayCues} videoRef={videoRef} onActive={setPlayingCue} resume={resume} />
             <p className={s.pictureNote}>
-              {playback.filename} · debajo, {label(overlayLang)} · pulsa un tiempo para ir allí
+              {playback.filename} · pulsa un idioma en la cabecera para verlo en el vídeo, y un tiempo para ir allí
             </p>
           </aside>
+        )}
+        {/* The same picture in its own window: the sheet still seeks it and still follows it. */}
+        {playback && popup && createPortal(
+          <div className={s.popout}>
+            <div className={s.pictureHead}>
+              <span className={s.onPicture}><ScreenIcon />{label(overlayLang)}</span>
+              <span className={s.popoutName}>{sequence.name}</span>
+              <button className="btn btn-quiet" onClick={dock}>Volver a la revisión</button>
+            </div>
+            <Player playback={playback} cues={overlayCues} videoRef={videoRef} onActive={setPlayingCue} resume={resume} />
+          </div>,
+          popup.document.body,
         )}
       </div>
     </div>

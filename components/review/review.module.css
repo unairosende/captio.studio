@@ -82,6 +82,28 @@
 
 .picture { flex: 0 0 clamp(300px, 36vw, 640px); min-width: 0; border-left: 1px solid var(--line); background: var(--s1); overflow: auto; }
 .pictureNote { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-xs); color: var(--ink-3); }
+/* Encima del vídeo: qué idioma sale en él, con el mismo icono que su columna, y adónde va el vídeo. */
+.pictureHead { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--line); }
+.onPicture {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+/* El vídeo en su propia ventana: todo el alto para la imagen. */
+.popout { height: 100vh; display: flex; flex-direction: column; background: var(--s1); color: var(--ink); font-family: var(--sans); font-size: var(--fs-md); }
+.popoutName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-3); }
+.popout > :global(.player) { flex: 1; min-height: 0; }
+.popout :global(.player) video { height: 100%; aspect-ratio: auto; }
+/* En un teléfono o una tableta otra ventana es otra pestaña, que tapa la hoja: no se ofrece. */
+@media (pointer: coarse) { .popOutBtn { display: none; } }
 
 /* Las columnas las pone la vista: número, tiempos y un idioma por columna. */
 .sheet { flex: 1; min-width: 0; overflow: auto; background: var(--s0); container-type: inline-size; }
@@ -98,8 +120,56 @@
   text-transform: uppercase;
   color: var(--ink-3);
 }
-.sheetHead > span { display: flex; align-items: center; height: 32px; padding: 0 var(--sp-3); }
-.colHead { border-left: 1px solid var(--line); color: var(--ink-2); }
+.hNum { display: flex; align-items: center; height: 32px; padding: 0 var(--sp-3); }
+
+/* Una columna abierta: su nombre, que la pone en el vídeo, y la flecha que la
+   pliega. La que sale en el vídeo lleva el icono de la pantalla y una raya de
+   tinta debajo; el acento no entra, como en el editor. */
+.colHead { display: flex; align-items: center; min-width: 0; height: 32px; padding: 0 var(--sp-1) 0 var(--sp-3); border-left: 1px solid var(--line); color: var(--ink-2); }
+.colHead[data-picture] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
+.colName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+}
+button.colName { cursor: pointer; }
+.colName > svg { flex: none; opacity: 0; transition: opacity var(--t-fast); }
+button.colName:hover { color: var(--ink); }
+button.colName:hover > svg { opacity: .5; }
+.colHead[data-picture] .colName > svg { opacity: 1; }
+.colName:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.fold { flex: none; width: 24px; height: 24px; margin-left: auto; color: var(--ink-3); }
+
+/* Una columna plegada: una tira con el código, que se abre al pulsarla, en
+   la cabecera o en cualquier fila. */
+.strip {
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: none;
+  color: var(--ink-3);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+.strip:hover { background: var(--hover); color: var(--ink); }
+.strip:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.strip[data-picture] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
 
 /* El navegador se salta las filas que no se ven, que es lo que hace que un
    largometraje se desplace. */
@@ -147,6 +217,11 @@
 .cell[data-empty] { color: var(--ink-3); }
 .cell[data-editable] { cursor: text; }
 .cell[data-editable]:hover { background: var(--hover); }
+/* La columna del vídeo, en banda; en la fila que suena, su celda es la frase que está en pantalla. */
+.cell[data-picture] { background: var(--hover); }
+.cell[data-picture][data-editable]:hover { background: var(--select); }
+.cell[data-folded] { padding: 0; cursor: pointer; }
+.cell[data-folded]:hover { background: var(--hover); }
 .cell[data-edited] { box-shadow: inset 2px 0 0 var(--ok); }
 /* Al equipo: un cliente ha propuesto otra cosa para esta línea (el panel Feedback dice qué). */
 .cell[data-proposed] { box-shadow: inset 2px 0 0 var(--ink-3); }
@@ -201,7 +276,13 @@
    línea, que dice cuál es porque ya no hay cabecera encima. */
 @container (max-width: 640px) {
   .sheetHead, .row { grid-template-columns: auto 1fr; }
-  .sheetHead > .colHead { display: none; }
+  /* La cabecera, una fila de idiomas que se pliegan y se despliegan; los plegados no ocupan filas. */
+  .sheetHead { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); }
+  .hNum { display: none; }
+  .colHead, .strip { border-left: 0; }
+  .colHead:not([data-picture]) .colName > svg { display: none; }
+  .strip { padding: 0 var(--sp-2); }
+  .cell[data-folded] { display: none; }
   .cell { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--line); }
   .cell::before {
     content: attr(data-lang);
