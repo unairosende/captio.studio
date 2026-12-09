@@ -389,6 +389,52 @@ export function buildShortenPrompt(req: {
 }
 
 /**
+ * Clean up a transcription, and put right what the recogniser misheard.
+ *
+ * Applied by itself after every transcription (Unai's call, 2026-12-09), with
+ * what was heard kept beside each line so the change shows and can be undone.
+ * The model hears nothing: it corrects only what the words around a mistake
+ * give away, and leaves a doubt as it found it. Subtitles, not a verbatim
+ * record: fillers and stumbles go, everything the speaker said stays.
+ */
+export function buildCleanupPrompt(req: {
+  cues: string[]
+  numbers: number[]
+  /** The language spoken, when known. */
+  lang?: string
+  glossary?: GlossaryEntry[]
+}): string {
+  const spoken = req.lang && req.lang !== 'Auto-detect' ? ` in ${req.lang}` : ''
+  const items = subtitleObjects(req.numbers, req.cues)
+  return [
+    `You are a professional subtitle editor. These subtitles were transcribed automatically from speech${spoken}: a speech recogniser wrote them and nobody has read them yet. Return each one corrected and cleaned, in the same language.`,
+    '',
+    'CORRECT:',
+    "• A word the recogniser almost certainly misheard: it makes no sense where it stands, and a word that sounds like it would. Decide from the words around it. You cannot hear the audio, so if you are not sure, leave it as it is",
+    '• Spelling, punctuation and capitalisation',
+    '• Names and terms: as the glossary writes them, and the same way in every subtitle',
+    '',
+    'CLEAN — these are subtitles, not a verbatim record:',
+    '• Remove hesitations and fillers (eh, em, mm, and words like "o sea", "pues", "I mean", "you know" where they carry no meaning), false starts, and words repeated because the speaker stumbled',
+    '• Words repeated at the end of one subtitle and the start of the next: keep them once, in the first',
+    '• A subtitle that is nothing but filler: return it unchanged',
+    '',
+    'KEEP:',
+    "• Everything the speaker actually says, in their words: never summarise, shorten, reword or improve it, and never add what was not said",
+    '• Their grammar: do not add, drop or reorder a word to make a sentence correct. Only fillers and stumbles go',
+    '• Their register, dialect and swearing',
+    '• Speaker labels and sound tags in parentheses or brackets, and dialogue dashes, exactly as they are',
+    '',
+    ...FIXED_COUNT_RULES,
+    ...glossarySpelling(req.glossary),
+    returnLine(items.length, 'corrected text'),
+    '',
+    'SUBTITLES:',
+    JSON.stringify(items),
+  ].join('\n')
+}
+
+/**
  * Correct a translation that already exists, without redoing it.
  *
  * The pass a reviewer actually asks for. Retranslating from scratch throws

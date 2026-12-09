@@ -65,8 +65,8 @@ export function splitCue(
   // was either written from what its half of the original now says.
   return renumber([
     ...subs.slice(0, pos),
-    { ...cue, end: cut, text: words.slice(0, at).join(' '), machine: undefined, sourceKey: undefined },
-    { ...cue, start: cut, text: words.slice(at).join(' '), machine: undefined, sourceKey: undefined },
+    { ...cue, end: cut, text: words.slice(0, at).join(' '), machine: undefined, sourceKey: undefined, heard: undefined },
+    { ...cue, start: cut, text: words.slice(at).join(' '), machine: undefined, sourceKey: undefined, heard: undefined },
     ...subs.slice(pos + 1),
   ])
 }

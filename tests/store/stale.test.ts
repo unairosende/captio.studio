@@ -67,4 +67,10 @@ describe('setCues', () => {
     assert.equal(en[1].text, 'in 1952.')
     assert.equal(store().activeTab, 'source')
   })
+
+  it('writes the original too: Claude\'s pass over a transcription, keeping what was heard', () => {
+    store().setCues('source', [{ index: 2, text: 'en 1953.', machine: 'en 1953.', heard: 'en 1952.' }])
+    assert.deepEqual(store().subtitles[1], cue(2, 'en 1953.', { machine: 'en 1953.', heard: 'en 1952.' }))
+    assert.equal(store().subtitles[0].text, 'Mi abuelo plantó estas cepas')
+  })
 })

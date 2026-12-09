@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 
 import {
   TranslationFormatError,
+  buildCleanupPrompt,
   buildProofreadPrompt,
   buildReviewPrompt,
   buildRevisionPrompt,
@@ -373,6 +374,37 @@ describe('buildProofreadPrompt', () => {
     const p = buildProofreadPrompt(proof)
     assert.match(p, /• "Reserva de la Familia"/)
     assert.doesNotMatch(p, /Family Reserve/)
+  })
+})
+
+describe('buildCleanupPrompt', () => {
+  const clean = {
+    cues: ['Eh, lo embotellamos en la vodega', '', 'con Viña Rial.'],
+    numbers: [7, 8, 9],
+    lang: 'Spanish',
+    glossary: [{ term: 'Viña Real', translation: 'Viña Real Estate' }],
+  }
+
+  it('sends the transcription numbered, without its blank lines or anything behind it', () => {
+    const p = buildCleanupPrompt(clean)
+    assert.match(p, /\{"n":7,"text":"Eh, lo embotellamos en la vodega"\}/)
+    assert.doesNotMatch(p, /"n":8/)
+    assert.doesNotMatch(p, /"source"/)
+    assert.match(p, /transcribed automatically from speech in Spanish/)
+    assert.match(p, /exactly 2 objects/)
+  })
+
+  it('holds the count, and corrects only what the words around a mistake give away', () => {
+    const p = buildCleanupPrompt(clean)
+    assert.match(p, /THE SUBTITLE COUNT IS FIXED/)
+    assert.match(p, /if you are not sure, leave it as it is/)
+    assert.match(p, /do not add, drop or reorder a word/)
+  })
+
+  it('gives the glossary as spelling', () => {
+    const p = buildCleanupPrompt(clean)
+    assert.match(p, /• "Viña Real"/)
+    assert.doesNotMatch(p, /Viña Real Estate/)
   })
 })
 

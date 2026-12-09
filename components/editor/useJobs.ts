@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation'
 
 import { renumberedSince, reopened, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
+import type { GlossaryEntry } from '@/lib/ai/prompt'
 import { api, must } from '@/lib/api'
 import { decodeAudio } from '@/lib/audio/decode'
 import { langLabel, resolveLanguage, shortLang } from '@/lib/lang'
@@ -23,6 +24,7 @@ import {
   recall,
   rowsToCsv,
   rowsToXlsx,
+  sameWords,
   sheetRows,
   slugify,
   sourceKey,
@@ -394,6 +396,9 @@ export function useTranscribe() {
       setMediaId(mediaId)
 
       setTranscribeJob({ message: 'Transcribiendo…', progress: 75 })
+      // The names the project learned after the typed terms, not merged: a
+      // learned misspelling of a typed name still has to be respelled.
+      const terms = [...glossary, ...learnedGlossary((await remembered(projectId)).learned)]
       const data = await must('/api/transcribe', {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -402,9 +407,7 @@ export function useTranscribe() {
           language: resolveLanguage(srcLang)?.code,
           // The cues are cut to these, and SDH asks for the sounds and the speakers.
           ...settings,
-          // The names the project learned after the typed terms, not merged:
-          // a learned misspelling of a typed name still has to be respelled.
-          glossary: [...glossary, ...learnedGlossary((await remembered(projectId)).learned)],
+          glossary: terms,
         }),
       })
 
@@ -419,7 +422,13 @@ export function useTranscribe() {
       // translation prompts and the client's link all name it. A language somebody chose is never overruled.
       const detected = srcLang === 'Auto-detect' ? resolveLanguage(String(data.language ?? '')) : null
       if (detected) setSrcLang(detected.name)
-      setTranscribeJob({ running: false, message: `${segs.length} cues transcritos`, error: null })
+
+      // On screen already; Claude reads it next and its changes land in one step.
+      const pass = await cleanUp(segs, detected?.name ?? srcLang, terms, (done, of) =>
+        setTranscribeJob({ message: `Repasando con Claude… ${done}/${of}`, progress: 100 }),
+      )
+      if (reopened(epoch)) throw new Error(elsewhere)
+      setTranscribeJob({ running: false, message: `${segs.length} cues transcritos · ${pass}`, error: null })
     } catch (e: unknown) {
       setTranscribeJob({ running: false, error: e instanceof Error ? e.message : 'Error', message: '' })
     } finally {
@@ -428,6 +437,85 @@ export function useTranscribe() {
   }
 
   return { start }
+}
+
+/** Batches of the pass in flight at once: a feature is done in under a minute without a wall of requests. */
+const CLEANUP_PARALLEL = 3
+
+/**
+ * Claude's pass over a transcription just in: what the recogniser misheard put
+ * right from the words around it, fillers and stumbles out (buildCleanupPrompt).
+ *
+ * Applied by itself, as one undo step, to the lines nobody has touched since
+ * they arrived; each changed line keeps what was heard (`heard`), which the
+ * table shows and can put back, and `machine` becomes what Claude left, so its
+ * changes are nobody's correction. A batch that fails stays as it was heard:
+ * the transcription is paid for, and a pass is not worth losing it over.
+ * Answers what to tell the user.
+ */
+async function cleanUp(
+  segs: Subtitle[],
+  lang: string,
+  glossary: GlossaryEntry[],
+  progress: (done: number, of: number) => void,
+): Promise<string> {
+  const { settings, sequenceId, epoch, renumbered } = useSubtitleStore.getState()
+  const batches: Subtitle[][] = []
+  for (let i = 0; i < segs.length; i += TRANSLATION_BATCH) batches.push(segs.slice(i, i + TRANSLATION_BATCH))
+  const answers: (string[] | null)[] = batches.map(() => null)
+
+  let next = 0
+  let done = 0
+  progress(0, segs.length)
+  const worker = async () => {
+    while (next < batches.length) {
+      const i = next++
+      const batch = batches[i]
+      try {
+        const data = await must('/api/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            task: 'clean',
+            cues: batch.map(c => c.text),
+            cueNumbers: batch.map(c => c.index),
+            targetLang: lang,
+            ...settings,
+            sequenceId: sequenceId ?? undefined,
+            glossary,
+          }),
+        })
+        if (Array.isArray(data.translations)) answers[i] = data.translations as string[]
+      } catch {
+        // Left as heard; counted below.
+      }
+      done += batch.length
+      progress(done, segs.length)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(CLEANUP_PARALLEL, batches.length) }, worker))
+
+  const missed = batches.reduce((n, b, i) => n + (answers[i] ? 0 : b.length), 0)
+  const whole = missed ? ` · ${missed} sin repasar` : ''
+  if (reopened(epoch)) return 'sin repasar'
+  if (renumberedSince(renumbered)) return 'sin repasar: se partieron o borraron cues mientras tanto'
+
+  const now = useSubtitleStore.getState()
+  const current = new Map(now.subtitles.map(c => [c.index, c.text]))
+  const fresh: Pick<Subtitle, 'index' | 'text' | 'machine' | 'heard'>[] = []
+  batches.forEach((batch, i) =>
+    answers[i]?.forEach((text, j) => {
+      const heard = batch[j]
+      // A line corrected by hand meanwhile keeps the correction.
+      if (current.get(heard.index) !== heard.text || !text?.trim() || sameWords(text, heard.text)) return
+      fresh.push({ index: heard.index, text, machine: text, heard: heard.text })
+    }),
+  )
+  if (fresh.length) {
+    now.pushUndo()
+    now.setCues('source', fresh)
+  }
+  return `Claude corrigió ${fresh.length}${whole}`
 }
 
 /**

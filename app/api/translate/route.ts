@@ -6,6 +6,7 @@ import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
 import {
   TranslationFormatError,
   buildBackTranslationPrompt,
+  buildCleanupPrompt,
   buildProofreadPrompt,
   buildReviewPrompt,
   buildRevisionPrompt,
@@ -186,7 +187,7 @@ async function translate(prompt: string): Promise<ProviderResult & { model: stri
  * enforces, and what stops any of them becoming a way to get arbitrary text
  * back out of a subtitling subscription.
  */
-type Task = 'translate' | 'backTranslate' | 'shorten' | 'revise' | 'review' | 'proofread'
+type Task = 'translate' | 'backTranslate' | 'shorten' | 'revise' | 'review' | 'proofread' | 'clean'
 
 interface Body {
   task?: Task
@@ -340,6 +341,16 @@ export async function POST(req: NextRequest) {
         numbers: s.numbers,
         lang: targetLang,
         sourceLang: body.sourceLang,
+        glossary: body.glossary,
+      })
+  } else if (task === 'clean') {
+    // A transcription just in, corrected and cleaned before anybody reads it.
+    // `targetLang` is the language the text is in: there is no other here.
+    build = s =>
+      buildCleanupPrompt({
+        cues: s.cues,
+        numbers: s.numbers,
+        lang: targetLang,
         glossary: body.glossary,
       })
   } else if (task === 'proofread') {

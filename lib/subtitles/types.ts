@@ -14,6 +14,13 @@ export interface Subtitle {
    */
   machine?: string
   /**
+   * On the original: what the recogniser heard, when Claude's pass over the
+   * transcription changed it (lib/ai/prompt.ts, buildCleanupPrompt). `machine`
+   * is then what Claude left, so its changes are nobody's correction; this is
+   * how the table shows them and puts one back. Absent once split.
+   */
+  heard?: string
+  /**
    * On a translation: a key of the original it was written from, so an edit to
    * the original can say which translations it left behind. See stale.ts.
    */

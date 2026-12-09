@@ -20,7 +20,14 @@ import { sourceLabel, useRegenerate } from './useJobs'
 /** What the stale corner says on hover. */
 const STALE_TITLE = 'El original cambió después de traducir esta línea. Pulsa para regenerarla'
 
-export type Filter = 'warn' | 'error' | 'noted' | null
+/**
+ * What the recogniser heard, while the line is still as Claude's pass left
+ * it: once somebody edits it, it is theirs and their initials say so.
+ */
+const heardOf = (c: Subtitle): string | undefined =>
+  c.heard !== undefined && c.text === c.machine && c.heard !== c.text ? c.heard : undefined
+
+export type Filter = 'warn' | 'error' | 'noted' | 'cleaned' | null
 
 interface Props {
   filter: Filter
@@ -54,7 +61,7 @@ interface Editing { index: number; col: Col; caret: number }
 export default function CueTable({ filter, onFilter, onImport, onComment, viewer, onViewer }: Props) {
   const {
     subtitles, translations, activeTab, viewMode, settings, srcLang, glossary, client, org, comments, proposals, authors, reviewNotes, translateJob, sequenceId,
-    selected, select, switchToTab, closeTab, setViewMode, updateSubtitle, updateSource, pushUndo, splitSubtitle, deleteSubtitle, admin,
+    selected, select, switchToTab, closeTab, setViewMode, updateSubtitle, updateSource, setCues, pushUndo, splitSubtitle, deleteSubtitle, admin,
   } = useSubtitleStore()
   const mayAdmin = useSubtitleStore(canAdmin)
 
@@ -130,8 +137,10 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
   const notes = reviewNotes[activeTab]
   const noted = useMemo(() => new Set((notes ?? []).map(n => n.cue)), [notes])
 
+  const cleaned = subtitles.filter(c => heardOf(c) !== undefined).length
   const shown =
     filter === 'noted' ? subtitles.filter(c => noted.has(c.index))
+    : filter === 'cleaned' ? subtitles.filter(c => heardOf(c) !== undefined)
     : filter ? subtitles.filter(c => quality?.get(c.index)?.status === filter)
     : subtitles
 
@@ -230,6 +239,20 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
       if (found) setFix(found)
     }
     else updateSubtitle(col, index, text)
+  }
+  /** A line Claude's pass changed: says what was heard, and puts it back. */
+  function heardCorner(c: Subtitle): Corner | undefined {
+    const heard = heardOf(c)
+    if (heard === undefined) return undefined
+    return {
+      label: '↺ lo oído',
+      title: `Claude cambió esta línea al repasar la transcripción. Se oyó: «${heard.replace(/\n/g, ' ')}». Pulsa para volver a eso`,
+      onPress: () => {
+        pushUndo()
+        // What was heard becomes what the machine wrote: putting it back is nobody's correction.
+        setCues('source', [{ index: c.index, text: heard, machine: heard, heard: undefined }])
+      },
+    }
   }
   function finishEdit(index: number) {
     setEditing(null)
@@ -390,6 +413,7 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
         {warns > 0 && <button className={s.count} data-tone="warn" aria-pressed={filter === 'warn'} onClick={() => onFilter(filter === 'warn' ? null : 'warn')}>{warns} avisos</button>}
         {errs > 0 && <button className={s.count} data-tone="danger" aria-pressed={filter === 'error'} onClick={() => onFilter(filter === 'error' ? null : 'error')}>{errs} errores</button>}
         {!!notes?.length && <button className={s.count} data-tone="note" aria-pressed={filter === 'noted'} onClick={() => onFilter(filter === 'noted' ? null : 'noted')}>{notes.length} notas</button>}
+        {cleaned > 0 && (activeTab === 'source' || filter === 'cleaned') && <button className={s.count} data-tone="note" aria-pressed={filter === 'cleaned'} title="Líneas que Claude cambió al repasar la transcripción" onClick={() => onFilter(filter === 'cleaned' ? null : 'cleaned')}>{cleaned} corregidas por Claude</button>}
         {staleCount > 0 && (
           <button className="btn btn-quiet" aria-busy={translateJob.running || undefined} disabled={translateJob.running}
             title={activeTab === 'source' ? 'Traducciones hechas desde un original que ha cambiado, en todos los idiomas' : undefined}
@@ -487,9 +511,12 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
                     qc={compare ? tone(qcByLang.get(col)?.get(c.index)?.status) : undefined}
                     review={reviewOf(col, c.index)}
                     by={byCell.get(`${c.index}:${col}`)}
-                    stale={col !== 'source' && !!staleBy.get(col)?.has(c.index)}
-                    busy={translateJob.running}
-                    onRegenerate={() => void regenerate([{ lang: col, indexes: [c.index] }])}
+                    corner={col === 'source' ? heardCorner(c) : staleBy.get(col)?.has(c.index) ? {
+                      label: '↻ regenerar',
+                      title: STALE_TITLE,
+                      disabled: translateJob.running,
+                      onPress: () => void regenerate([{ lang: col, indexes: [c.index] }]),
+                    } : undefined}
                     active={col === activeTab}
                     editing={editing?.index === c.index && editing.col === col ? editing.caret : null}
                     onEdit={caret => startEdit(c.index, col, caret)}
@@ -568,18 +595,19 @@ type Review = 'open' | 'done'
 /** Who last wrote a cell, as its corner shows it. */
 type By = { initials: string; title: string }
 
-function Cell({ text, query, qc, review, by, stale, busy, onRegenerate, active, editing, onEdit, onCommit, onDone, onTab }: {
+function Cell({ text, query, qc, review, by, corner, active, editing, onEdit, onCommit, onDone, onTab }: {
   text: string
   /** What the search is looking for, lower-cased and trimmed. */
   query: string
   qc?: 'warn' | 'danger'
   review?: Review
   by?: By
-  /** Written from an original that has changed since. */
-  stale?: boolean
-  /** A translation job is running, so another cannot start. */
-  busy?: boolean
-  onRegenerate?: () => void
+  /**
+   * The bottom corner's say about the text, and what pressing it does: a
+   * translation written from an original that changed since, or a line
+   * Claude's pass over the transcription changed.
+   */
+  corner?: Corner
   /** Whether this is the language being corrected: the white column. */
   active: boolean
   /** The caret to start at while this cell is the one being edited, or null. */
@@ -644,14 +672,21 @@ function Cell({ text, query, qc, review, by, stale, busy, onRegenerate, active, 
       onMouseDown={e => { if (e.button === 0) { e.preventDefault(); onEdit(caretAt(e, e.currentTarget)) } }}>
       {lines.slice(0, 2).map((l, i) => <div key={i}>{highlight(l, query)}</div>)}
       {by && <span className="cue-by" title={by.title}>{by.initials}</span>}
-      {stale && over <= 0 && (
+      {corner && over <= 0 && (
         // Its own press: the cell's would open the field.
-        <button className="cue-stale" title={STALE_TITLE} disabled={busy}
-          onMouseDown={e => e.stopPropagation()} onClick={() => onRegenerate?.()}>↻ regenerar</button>
+        <button className="cue-corner" title={corner.title} disabled={corner.disabled}
+          onMouseDown={e => e.stopPropagation()} onClick={corner.onPress}>{corner.label}</button>
       )}
     </div>
   )
 
+}
+
+interface Corner {
+  label: string
+  title: string
+  disabled?: boolean
+  onPress: () => void
 }
 
 /** The text with what the search found wrapped in <mark>. */

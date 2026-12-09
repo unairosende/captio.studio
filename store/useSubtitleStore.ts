@@ -349,8 +349,11 @@ interface AppState {
   loadSubtitles: (subs: Subtitle[]) => void
   clearAll: () => void
   setTranslation: (lang: string, subs: Subtitle[]) => void
-  /** Some cues of one language put in place by number, without switching to it: a regeneration's answer. */
-  setCues: (lang: string, cues: Pick<Subtitle, 'index' | 'text' | 'machine' | 'sourceKey'>[]) => void
+  /**
+   * Some cues put in place by number, without switching tabs: a regeneration's
+   * answer in one language, or — with 'source' — Claude's pass over a transcription.
+   */
+  setCues: (lang: string, cues: Pick<Subtitle, 'index' | 'text' | 'machine' | 'sourceKey' | 'heard'>[]) => void
   /** A translation rewritten by hand, which makes it current with the original as it reads now. See stale.ts. */
   updateSubtitle: (lang: string, index: number, text: string) => void
   /**
@@ -601,7 +604,9 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
   setCues: (lang, cues) => set(s => {
     const fresh = new Map(cues.map(c => [c.index, c]))
     // Over the cue as it stands, so a retime made meanwhile keeps its timing.
-    const subs = s.translations[lang]?.map(sub => (fresh.has(sub.index) ? { ...sub, ...fresh.get(sub.index) } : sub))
+    const over = (track: Subtitle[]) => track.map(sub => (fresh.has(sub.index) ? { ...sub, ...fresh.get(sub.index) } : sub))
+    if (lang === 'source') return { subtitles: over(s.subtitles), dirty: true }
+    const subs = s.translations[lang] && over(s.translations[lang])
     return subs ? { translations: { ...s.translations, [lang]: subs }, dirty: true } : {}
   }),
 

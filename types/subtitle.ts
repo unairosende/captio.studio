@@ -7,6 +7,8 @@ export interface Subtitle {
   machine?: string
   /** On a translation: a key of the original it was written from. See lib/subtitles/stale.ts. */
   sourceKey?: string
+  /** On the original: what the recogniser heard, when Claude's pass changed it. See lib/subtitles/types.ts. */
+  heard?: string
 }
 
 export type TranslationStore = Record<string, Subtitle[]>

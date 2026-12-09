@@ -521,12 +521,13 @@ textarea.field { height: auto; min-height: calc(var(--ctl) * 2); padding: var(--
 }
 .cue-text:has(> .cue-by) > div:first-of-type { padding-right: var(--sp-6); }
 
-/* Una traducción escrita desde un original que ha cambiado después: lo dice
-   en su esquina de abajo, en gris y sin color por la misma razón que las
-   iniciales, y esa esquina es el botón que la vuelve a escribir; el porqué,
-   al pasar por encima. La segunda línea le deja sitio. Si lo que no
-   cabe (data-over) también quiere la esquina, se la queda: eso es un error. */
-.cue-stale {
+/* La esquina de abajo dice algo del texto y es el botón que lo arregla, en
+   gris y sin color por la misma razón que las iniciales; el porqué, al pasar
+   por encima. Una traducción escrita desde un original que cambió después
+   («regenerar»), o una línea que Claude cambió al repasar la transcripción
+   («lo oído»). La segunda línea le deja sitio. Si lo que no cabe (data-over)
+   también quiere la esquina, se la queda: eso es un error. */
+.cue-corner {
   position: absolute;
   right: var(--sp-1);
   bottom: 0;
@@ -539,9 +540,9 @@ textarea.field { height: auto; min-height: calc(var(--ctl) * 2); padding: var(--
   color: var(--ink-3);
   cursor: pointer;
 }
-.cue-stale:hover { color: var(--ink); }
-.cue-stale:disabled { cursor: default; color: var(--ink-3); }
-.cue-text:has(> .cue-stale) > div:nth-of-type(2) { padding-right: 11ch; }
+.cue-corner:hover { color: var(--ink); }
+.cue-corner:disabled { cursor: default; color: var(--ink-3); }
+.cue-text:has(> .cue-corner) > div:nth-of-type(2) { padding-right: 11ch; }
 
  /* La fila de pestañas es la cabecera de la tabla: va dentro de la rejilla,
    con las mismas columnas que las filas, y pegada arriba al hacer scroll.
