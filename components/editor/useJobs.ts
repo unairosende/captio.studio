@@ -777,15 +777,16 @@ export function useRecut() {
         throw new Error('Los subtítulos no se parecen a lo que se oye en este vídeo: no se ha movido nada. ¿Está el original en otro idioma?')
       }
       const before = new Map(now.subtitles.map(c => [c.index, c]))
-      const moved = [...r.times].filter(([n, t]) => before.get(n)?.start !== t.start || before.get(n)?.end !== t.end).length
+      const moved = [...r.times].filter(([n, t]) => !r.missing.includes(n) && (before.get(n)?.start !== t.start || before.get(n)?.end !== t.end)).length
       now.pushUndo()
       now.retimeMany(r.times)
       const renumber = now.reorderByTime()
       const missing = r.missing.map(n => renumber?.get(n) ?? n).sort((a, b) => a - b)
       setJob({
         running: false,
-        text: moved
-          ? `${moved} cues cuadrados con el montaje nuevo${missing.length ? ` · ${missing.length} no se oyen en él` : ''}. Ctrl+Z lo deshace.`
+        text: moved || missing.length
+          ? `${moved === 1 ? '1 cue cuadrado' : `${moved} cues cuadrados`} con el montaje nuevo${
+            missing.length ? ` · ${missing.length === 1 ? '1 no se oye' : `${missing.length} no se oyen`} en él` : ''}. Ctrl+Z lo deshace.`
           : 'Los cues ya estaban cuadrados con este montaje.',
         missing,
       })

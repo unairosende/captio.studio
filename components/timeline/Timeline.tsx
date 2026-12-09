@@ -306,6 +306,8 @@ export default function Timeline({ screen, portal }: { screen: HTMLElement | nul
   const [offered, setOffered] = useState<File | null>(null)
   function loaded(file: File, playing: Playback, replaced: 'recut' | 'offer' | null) {
     void keep(file, playing)
+    // How the last cut went says nothing about this one, and would hide the offer.
+    if (!recut.job?.running) recut.close()
     setOffered(replaced === 'offer' ? file : null)
     if (replaced === 'recut') void recut.start()
   }
