@@ -1,3 +1,4 @@
+import Anthropic from '@anthropic-ai/sdk'
 import { NextResponse, type NextRequest } from 'next/server'
 
 import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
@@ -25,7 +26,7 @@ import { readCues } from '@/lib/subtitles/data'
 export const maxDuration = 300
 
 /**
- * Translation runs on Gemini, and the customer does not choose.
+ * Translation runs on Claude, and the customer does not choose.
  *
  * Five providers behind a dropdown was a hobbyist's control panel: a
  * production company wants good subtitles, not a menu containing
@@ -34,10 +35,26 @@ export const maxDuration = 300
  * somebody's model, and a key to rotate — real cost, for a choice nobody
  * wanted.
  *
- * Groq stays as a fallback that never appears in the interface. One provider
- * would mean one outage takes the product down, and rate limits are routine; a
- * customer who never picked Gemini should not have to hear that it is busy.
+ * Gemini, then Groq, stay as fallbacks that never appear in the interface. One
+ * provider would mean one outage takes the product down, and rate limits are
+ * routine; a customer who never picked Claude should not have to hear that it
+ * is busy.
  */
+
+/**
+ * Chosen for how its subtitles read (Unai's call, 2026-12-09), knowing it costs
+ * several times what Gemini does per batch. Thinking cannot be turned off on
+ * this model; effort is the only dial, and `low` keeps a batch of short lines
+ * from paying for reasoning it does not need.
+ */
+const CLAUDE_MODEL = 'claude-opus-5-5'
+
+/**
+ * Same budget as Gemini's below, and for the same reason: the fallback has to
+ * get its turn inside the function's lifetime.
+ */
+const CLAUDE_TIMEOUT_MS = 60_000
+
 /**
  * Pinned, and checked against the live API rather than assumed.
  *
@@ -50,7 +67,7 @@ export const maxDuration = 300
  * `models.list` is not evidence — it still advertises 2.5-flash. Only a real
  * generateContent call tells the truth.
  */
-const PRIMARY_MODEL = 'gemini-3.5-flash-lite'
+const GEMINI_MODEL = 'gemini-3.5-flash-lite'
 
 /**
  * The fallback, and it needs the same check the primary got.
@@ -156,11 +173,35 @@ interface ProviderResult {
   tokensOut: number
 }
 
+async function callClaude(prompt: string): Promise<ProviderResult> {
+  const apiKey = process.env.ANTHROPIC_API_KEY
+  if (!apiKey) throw new Error('Claude is not configured')
+
+  // No retries: the fallback is the retry, and two Claude attempts would eat Gemini's turn.
+  const client = new Anthropic({ apiKey, timeout: CLAUDE_TIMEOUT_MS, maxRetries: 0 })
+  const res = await client.messages.create({
+    model: CLAUDE_MODEL,
+    max_tokens: MAX_OUTPUT_TOKENS,
+    output_config: { effort: 'low' },
+    messages: [{ role: 'user', content: prompt }],
+  })
+  // A refusal is an HTTP 200 with no text in it; thrown, it goes to Gemini like any failure.
+  if (res.stop_reason === 'refusal') {
+    throw new Error(`Claude declined the batch (${res.stop_details?.category ?? 'no category'})`)
+  }
+  return {
+    text: res.content.flatMap(b => (b.type === 'text' ? [b.text] : [])).join(''),
+    tokensIn: res.usage.input_tokens,
+    // Includes the thinking tokens, which are billed as output.
+    tokensOut: res.usage.output_tokens,
+  }
+}
+
 async function callGemini(prompt: string): Promise<ProviderResult> {
   const key = process.env.GEMINI_API_KEY
   if (!key) throw new Error('Gemini is not configured')
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(PRIMARY_MODEL)}:generateContent?key=${key}`
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${key}`
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -214,14 +255,22 @@ async function callGroq(prompt: string, retried = false): Promise<ProviderResult
 }
 
 /**
- * Gemini, then Groq once if Gemini would not answer.
+ * Claude, then Gemini, then Groq once each.
  *
- * Bounded to a single retry: a prompt Gemini rejects will usually be rejected
- * by anything, and a loop of fallbacks turns one bad request into a bill.
+ * Bounded to one try per provider: a prompt two of them reject will usually be
+ * rejected by anything, and a loop of fallbacks turns one bad request into a
+ * bill. Without a Claude key the chain starts at Gemini, as it did before.
  */
 async function translate(prompt: string): Promise<ProviderResult & { model: string }> {
+  if (process.env.ANTHROPIC_API_KEY) {
+    try {
+      return { ...(await callClaude(prompt)), model: CLAUDE_MODEL }
+    } catch (err) {
+      console.warn('claude failed, falling back to gemini:', err)
+    }
+  }
   try {
-    return { ...(await callGemini(prompt)), model: PRIMARY_MODEL }
+    return { ...(await callGemini(prompt)), model: GEMINI_MODEL }
   } catch (primary) {
     if (!process.env.GROQ_API_KEY) throw primary
     console.warn('gemini failed, falling back to groq:', primary)
@@ -489,7 +538,7 @@ export async function POST(req: NextRequest) {
         unitsIn: tokensIn,
         unitsOut: tokensOut,
         // Priced against whichever model actually answered, which is not always
-        // the primary one: a batch served by the fallback is not priced as Gemini.
+        // the primary one: a batch served by a fallback is not priced as Claude.
         costUsd: costUsd(model, { unitsIn: tokensIn, unitsOut: tokensOut }),
         // What the trial is denominated in. Counted here rather than from the
         // reply, so a batch that came back unusable still spends its allowance —
