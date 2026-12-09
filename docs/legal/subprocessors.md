@@ -8,10 +8,10 @@ comprobar en vez de creerse.
 `review-checklist.md`.
 
 Comprobado contra el código y contra las condiciones de cada proveedor el
-2026-11-20.
+2026-11-20; Anthropic, el 2026-12-09.
 
 [CONFIRMAR AJUSTES DE PROVEEDORES — lo que esta página dice de ElevenLabs, Vercel,
-Google y Groq solo es verdad con los ajustes de cuenta de `review-checklist.md`
+Google y Anthropic solo es verdad con los ajustes de cuenta de `review-checklist.md`
 hechos.]
 
 ---
@@ -42,8 +42,8 @@ entrevista se dirige a la productora, no a nosotros.
 | **Resend** (Plus Five Five, Inc., EE. UU.) | Correo transaccional | Envía desde Irlanda (`eu-west-1`); guarda la cuenta, los registros y los correos en EE. UU., 30 días | Direcciones, nombres y el texto de cada correo, también el de los comentarios | Cláusulas tipo (su certificación en el Marco está en revisión) | No |
 | **Stripe** (Stripe Payments Europe, Ltd., Irlanda) | Pagos | Irlanda y EE. UU. | Correo de quien paga y datos de pago; nunca grabaciones ni subtítulos | Marco de Privacidad (Stripe, LLC) y cláusulas tipo | Entrena sus sistemas antifraude con datos de pago, como responsable por su cuenta |
 | **ElevenLabs** (Eleven Labs Inc., EE. UU.) | Transcripción | EE. UU. | El fichero subido completo, vídeo incluido, y los términos del glosario | Marco de Privacidad y cláusulas tipo | No: lo haría por defecto, y está desactivado en nuestra cuenta |
-| **Google**, Gemini API de pago (Google Cloud EMEA Ltd., Irlanda) | Traducción y revisión | Cualquier país donde Google tenga instalaciones | El texto de los subtítulos, el glosario y las instrucciones | Marco de Privacidad (Google LLC) y cláusulas tipo | No; guarda las peticiones 55 días para vigilar abusos |
-| **Groq** (Groq UK Ltd., Reino Unido) | Traducción, solo si Gemini falla | EE. UU. | El texto de los subtítulos | Cláusulas tipo | No; retención cero activada |
+| **Anthropic** (Anthropic Ireland, Limited, Irlanda) | Traducción, revisión, repaso de la transcripción y aprendizaje de términos | Puede atender las peticiones en EE. UU., Europa, Asia o Australia; guarda los datos en EE. UU. | El texto de los subtítulos, originales y traducidos, con las correcciones del equipo; el glosario y las instrucciones | Cláusulas tipo | No; borra peticiones y respuestas a los 30 días, salvo las que marca por uso prohibido |
+| **Google**, Gemini API de pago (Google Cloud EMEA Ltd., Irlanda) | Traducción, revisión y repaso, solo si Anthropic falla | Cualquier país donde Google tenga instalaciones | El texto de los subtítulos, el glosario y las instrucciones | Marco de Privacidad (Google LLC) y cláusulas tipo | No; guarda las peticiones 55 días para vigilar abusos |
 
 «Marco de Privacidad» es el Marco de Privacidad de Datos UE-EE. UU.; «cláusulas
 tipo», las cláusulas contractuales tipo de la Comisión Europea. Todos los
@@ -52,8 +52,8 @@ condiciones sin firma aparte.
 
 De dónde sale cada fila en el código: `vercel.json` (`regions`), el host de
 `DATABASE_URL`, `lib/storage/r2.ts` con `R2_JURISDICTION`, `lib/email/send.ts`,
-`lib/stripe.ts`, y los puntos de acceso de `app/api/transcribe/route.ts` y
-`app/api/translate/route.ts`.
+`lib/stripe.ts`, y los puntos de acceso de `app/api/transcribe/route.ts`,
+`app/api/translate/route.ts` y `lib/ai/learn.ts`.
 
 ### Nada más
 
@@ -83,16 +83,21 @@ comprobado: la transcripción deja de existir. Sus copias de seguridad la conser
 hasta 30 días más. [AUDIO EN ELEVENLABS — confirmar con su soporte si borrar la
 transcripción borra también el audio.]
 
-**Google.** Con la Gemini API de pago no usa las peticiones ni las respuestas para
+**Anthropic.** Sus condiciones comerciales le prohíben entrenar con lo que recibe
+por la API (§B). Borra peticiones y respuestas a los 30 días; las que sus sistemas
+automáticos marcan por infringir su política de uso las guarda hasta 2 años, y la
+puntuación de esa clasificación hasta 7. La retención cero solo existe por acuerdo
+con su equipo comercial, y Captio no lo tiene. Quien contrata desde el EEE lo hace
+con Anthropic Ireland, Limited, y su acuerdo de tratamiento, que forma parte de las
+condiciones, incluye las cláusulas tipo (módulos 2 y 3). Su opción de atender solo
+en EE. UU. no acerca nada a la UE, así que no se usa.
+
+**Google.** Desde el 2026-12-09 solo trabaja si Anthropic falla. Con la Gemini API de pago no usa las peticiones ni las respuestas para
 mejorar sus productos. Las guarda 55 días solo para vigilar usos prohibidos, y ese
 registro puede servir para entrenar los sistemas que detectan esos usos, no los
 modelos que traducen. Para quien desarrolla desde la UE se aplican las condiciones
 de pago incluso a la parte gratuita, y solo la de pago puede usarse en productos
 para usuarios europeos.
-
-**Groq.** Sus condiciones le prohíben entrenar con lo que recibe salvo permiso
-expreso. Con la retención cero activada no guarda ni el registro de 30 días que
-mantiene por defecto para depurar y vigilar abusos.
 
 **Vercel.** En el plan Hobby sus condiciones le permiten entrenar con el contenido
 y su acuerdo de tratamiento no se aplica; en Pro el entrenamiento está desactivado
@@ -102,8 +107,16 @@ por defecto y el acuerdo sí se aplica. Captio tiene que estar en Pro.
 
 ## Fuentes
 
-Leídas el 2026-11-20:
+Leídas el 2026-11-20, salvo las de Anthropic (2026-12-09):
 
+- Anthropic — condiciones comerciales `anthropic.com/legal/commercial-terms`
+  (preámbulo, §B, §C), acuerdo de tratamiento
+  `anthropic.com/legal/data-processing-addendum` (§I.1, anexo 3), retención
+  `privacy.claude.com/en/articles/7996866`, entrenamiento
+  `privacy.claude.com/en/articles/7996868`, ubicación
+  `privacy.claude.com/en/articles/7996890`, retención cero
+  `privacy.claude.com/en/articles/8956058`, subencargados
+  `trust.anthropic.com/subprocessors`.
 - ElevenLabs — condiciones UE `elevenlabs.io/terms-of-use-eu` (§4), acuerdo de
   tratamiento `elevenlabs.io/dpa` (§11, cláusulas tipo), modo sin retención
   `elevenlabs.io/docs/eleven-api/resources/zero-retention-mode`, residencia
@@ -113,9 +126,6 @@ Leídas el 2026-11-20:
   vigilancia de abusos `aistudio.google.com/docs/usage-policies`, registros
   `aistudio.google.com/docs/logs-datasets`, acuerdo de tratamiento
   `business.safety.google/processorterms`.
-- Groq — `console.groq.com/docs/legal/services-agreement` (§4.2),
-  `console.groq.com/docs/your-data`,
-  `console.groq.com/docs/legal/customer-data-processing-addendum` (§8.2).
 - Vercel — `vercel.com/legal/terms` (§3), `vercel.com/legal/dpa`.
 - Supabase — `supabase.com/terms` (§6), `supabase.com/legal/dpa` (§6, §12.2).
 - Cloudflare — `cloudflare.com/cloudflare-customer-dpa` (§6),
@@ -131,10 +141,11 @@ Leídas el 2026-11-20:
 
 OpenRouter, Mistral y OpenAI se quitaron en agosto. OpenRouter elegía el proveedor
 final en cada petición, y un acuerdo de tratamiento tiene que nombrar a sus
-subencargados y avisar antes de cambiarlos. La traducción va por Gemini, con Groq
+subencargados y avisar antes de cambiarlos. La traducción va por Anthropic, con Gemini
 solo como respaldo que nunca aparece en la interfaz, y la transcripción por
-ElevenLabs.
+ElevenLabs. Groq, que era un segundo respaldo, se quitó el 2026-12-09: su plan
+gratuito rechazaba el segundo lote seguido, y era un subencargado más.
 
-Ninguno procesa en la UE en los planes que usamos. Si algún día se vende
+Ninguno garantiza procesar en la UE en los planes que usamos. Si algún día se vende
 «procesamiento solo en la UE», hará falta otro proveedor o un plan Enterprise; hoy
 no se ofrece y estos textos no lo prometen.

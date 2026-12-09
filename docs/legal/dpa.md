@@ -107,8 +107,8 @@ Privacidad de Datos UE-EE. UU.:
 | Subencargado | Datos | Mecanismo |
 |---|---|---|
 | ElevenLabs (Eleven Labs Inc., EE. UU.) | Audio y vídeo, para transcribir | Marco de Privacidad y cláusulas tipo |
-| Google, Gemini API de pago (Google Cloud EMEA Ltd., Irlanda) | Texto de subtítulos; puede almacenarse temporalmente en cualquier país donde Google tenga instalaciones | Marco de Privacidad (Google LLC) y cláusulas tipo |
-| Groq (Groq UK Ltd.; datos en EE. UU.) | Texto de subtítulos, solo si Gemini falla | Cláusulas tipo |
+| Anthropic (Anthropic Ireland, Limited, Irlanda; datos en EE. UU.) | Texto de subtítulos y correcciones del Responsable, para traducir, revisar, corregir transcripciones y aprender términos; puede procesarse en EE. UU., Europa, Asia o Australia | Cláusulas tipo |
+| Google, Gemini API de pago (Google Cloud EMEA Ltd., Irlanda) | Texto de subtítulos, solo si Anthropic falla; puede almacenarse temporalmente en cualquier país donde Google tenga instalaciones | Marco de Privacidad (Google LLC) y cláusulas tipo |
 | Resend (Plus Five Five, Inc., EE. UU.) | Correos, incluido el texto de los comentarios | Cláusulas tipo |
 | Vercel (Vercel Inc., EE. UU.) | Todo, de paso por las funciones | Marco de Privacidad y cláusulas tipo |
 | Supabase (Supabase Pte. Ltd., Singapur) | Base de datos alojada en `eu-north-1` | Cláusulas tipo |
@@ -122,10 +122,11 @@ no lo ofrece.
 Ni el Encargado ni sus subencargados usan el contenido del Responsable para
 entrenar o mejorar modelos de IA:
 
+- **Anthropic** lo tiene prohibido por sus condiciones comerciales. Borra
+  peticiones y respuestas a los 30 días; las que sus sistemas automáticos marcan
+  por infringir su política de uso las guarda hasta 2 años.
 - **Google** lo excluye en las condiciones de la Gemini API de pago. Guarda las
   peticiones 55 días solo para vigilar usos prohibidos.
-- **Groq** lo tiene prohibido por su contrato salvo permiso expreso, que no se ha
-  dado, y con la retención cero activada no guarda ni siquiera registros.
 - **ElevenLabs** lo haría por defecto según sus condiciones; el Encargado lo tiene
   desactivado en su cuenta. El Encargado le pide que borre cada transcripción en
   cuanto la recibe; sus copias de seguridad la conservan hasta 30 días más.

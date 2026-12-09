@@ -83,7 +83,11 @@ de [/subprocessors]):
    registros de AI Studio si el proyecto se creó después del 26 de octubre de 2026
    (vienen activados y guardan las peticiones 55 días), y no compartir conjuntos de
    datos con Google.
-4. **Groq** — consola → *Data Controls* → activar la retención cero.
+4. **Anthropic** — nada que activar: sus condiciones comerciales ya excluyen el
+   entrenamiento. Lo que no hay que hacer es darle el permiso expreso que lo
+   permitiría (enviar valoraciones de respuestas, apuntarse a programas de cesión
+   de datos en la consola). Los textos dicen 30 días de retención; si algún día se
+   firma la retención cero, hay que cambiarlos.
 
 Resend, Supabase, Cloudflare y Stripe no necesitan nada: su acuerdo de tratamiento
 se aplica al aceptar sus condiciones.
@@ -122,7 +126,7 @@ Valores puestos por defecto, que se pueden cambiar antes de publicar:
 Comprobado en el código el 2026-11-20, no supuesto:
 
 - Ni analítica, ni telemetría, ni grabación de sesiones, ni publicidad, ni servicio
-  de errores. Las dependencias son solo `better-auth`, `next`,
+  de errores. Las dependencias son solo `@anthropic-ai/sdk`, `better-auth`, `next`,
   `pg`, `react`, `react-dom`, `resend`, `stripe` y `zustand`.
 - La fuente Inter la sirve Next desde nuestro dominio; ninguna IP de un visitante
   llega a un CDN de fuentes.
@@ -132,8 +136,8 @@ Comprobado en el código el 2026-11-20, no supuesto:
   `captio.viewer`, `captio.wave`). No hace falta banner de cookies.
 - Funciones en Estocolmo (`vercel.json`, `arn1`), base de datos en `eu-north-1`,
   ficheros en un bucket R2 con jurisdicción europea.
-- A los modelos de traducción llega el texto de los subtítulos, el glosario y el
-  contexto de las cues anteriores; nunca nombres de organización, proyecto o
+- A los modelos de traducción llega el texto de los subtítulos, el glosario, el
+  contexto de las cues de alrededor y las correcciones del equipo; nunca nombres de organización, proyecto o
   persona usuaria. Al de transcripción le llega el fichero completo (vídeo incluido)
   por una dirección firmada de 15 minutos que él mismo descarga.
 - Subidas firmadas para un objeto, una operación y un tamaño (hasta 1 GiB), 15

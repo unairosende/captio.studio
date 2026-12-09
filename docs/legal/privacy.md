@@ -46,9 +46,10 @@ y el navegador, para poder cerrarla y detectar accesos raros.
 **Organización** — su nombre, quién pertenece a ella y con qué papel, y las
 invitaciones pendientes.
 
-**Tu trabajo** — proyectos, clientes y sus glosarios, secuencias, subtítulos,
-traducciones, el historial de versiones, comentarios, y el audio o el vídeo que
-subes, con su forma de onda.
+**Tu trabajo** — proyectos, clientes y sus glosarios, los términos que cada
+proyecto aprende de vuestras correcciones, secuencias, subtítulos, traducciones,
+el historial de versiones, comentarios, y el audio o el vídeo que subes, con su
+forma de onda.
 
 **Revisión por enlace** — de quien abre un enlace de revisión: el nombre y el
 correo que escribe, cuándo lo abrió por última vez, y sus comentarios y
@@ -77,10 +78,11 @@ el cálculo y la base de datos en Estocolmo, los ficheros en un almacenamiento c
 jurisdicción europea. Los correos los envía Resend desde Irlanda, aunque guarda
 sus registros en Estados Unidos durante 30 días. Los pagos, Stripe.
 
-La transcripción y la traducción las hacen proveedores de IA de fuera de la UE. Les
-llegan el audio o el vídeo que subes, para transcribirlo, y el texto de los
-subtítulos, para traducirlo y revisarlo; no les llegan tu nombre ni el de tu
-organización ni el de tus proyectos.
+La transcripción y la traducción las hacen proveedores de IA de fuera de la UE.
+Les llegan el audio o el vídeo que subes, para transcribirlo, y el texto de los
+subtítulos, para corregir la transcripción, traducirlo y revisarlo, y las
+correcciones de tu equipo, para deducir de ellas cómo traducís cada término; no
+les llegan tu nombre ni el de tu organización ni el de tus proyectos.
 
 Esos proveedores, y Resend, están en Estados Unidos o guardan allí los datos. Esas
 transferencias se amparan en las cláusulas contractuales tipo de la Comisión
@@ -89,14 +91,14 @@ Privacidad de Datos UE-EE. UU. cuando el proveedor está certificado. El detalle
 proveedor por proveedor, está en [/subprocessors].
 
 **Ningún proveedor usa tus grabaciones ni tus subtítulos para entrenar sus
-modelos.** Google y Groq lo excluyen en las condiciones de pago que tenemos
+modelos.** Anthropic y Google lo excluyen en las condiciones de pago que tenemos
 contratadas; ElevenLabs lo haría por defecto, y lo tenemos desactivado en nuestra
-cuenta. Lo que sí hacen es guardar una copia durante un tiempo: Google, hasta 55
-días, solo para vigilar usos prohibidos; Groq, nada, porque tenemos activada su
-retención cero; ElevenLabs, la transcripción hasta que la recibimos, porque en ese
-momento le pedimos que la borre, y sus copias de seguridad hasta 30 días más.
-[AUDIO EN ELEVENLABS — confirmar con su soporte si borrar la transcripción borra
-también el audio.]
+cuenta. Lo que sí hacen es guardar una copia durante un tiempo: Anthropic, 30
+días, y hasta dos años lo que sus sistemas marcan como uso prohibido; Google,
+hasta 55 días, solo para vigilar usos prohibidos; ElevenLabs, la transcripción
+hasta que la recibimos, porque en ese momento le pedimos que la borre, y sus
+copias de seguridad hasta 30 días más. [AUDIO EN ELEVENLABS — confirmar con su
+soporte si borrar la transcripción borra también el audio.]
 
 [CONFIRMAR AJUSTES DE PROVEEDORES — este párrafo solo es verdad con los ajustes de
 cuenta de `review-checklist.md` hechos.]
