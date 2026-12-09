@@ -201,6 +201,28 @@ export function recut(cues: Subtitle[], heard: readonly TimedWord[], opts: { fps
     if (kept[k].end > kept[k + 1].start && kept[k + 1].start - kept[k].start >= 1 / fps) kept[k].end = kept[k + 1].start
   }
 
+  // Lines the new cut does not say stay beside the line before them, in their
+  // order, but only in the room left before the next line that is heard: laid
+  // over it, they would put a clash on a line that is right. Too little room,
+  // and they share what there is.
+  for (let i = 0; i < at.length; ) {
+    if (!lost.has(cues[i].index)) { i++; continue }
+    let j = i
+    while (j < at.length && lost.has(cues[j].index)) j++
+    const run = at.slice(i, j)
+    const lo = i > 0 ? at[i - 1].end : 0
+    const hi = Math.min(kept.find(t => t.start >= lo - 1e-6)?.start ?? duration, duration)
+    if (Number.isFinite(hi) && run.some(t => t.start < lo - 1e-6 || t.end > hi + 1e-6)) {
+      const slot = Math.max(hi - lo, run.length / fps) / run.length
+      run.forEach((t, k) => {
+        const length = t.end - t.start
+        t.start = lo + k * slot
+        t.end = t.start + Math.min(length, slot)
+      })
+    }
+    i = j
+  }
+
   return {
     times: new Map(at.map(t => [cues[t.i].index, { start: secToSrt(t.start, fps), end: secToSrt(t.end, fps) }])),
     missing: missing.sort((a, b) => a - b),

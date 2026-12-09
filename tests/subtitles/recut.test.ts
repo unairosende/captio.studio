@@ -41,7 +41,18 @@ describe('carrying a track over to a new cut', () => {
   it('pulls what follows a trimmed shot back, and marks the line that went with it', () => {
     const r = recut(track, cut([0, 0], [1, 4], [3, 8], [4, 12], [5, 16]))
     assert.deepEqual(r.missing, [3])
-    assert.deepEqual(moved(r), [0, 0, 0, -4, -4, -4])
+    assert.deepEqual(moved(r).filter((_, i) => i !== 2), [0, 0, -4, -4, -4])
+    // It waits in the room left between its neighbours, not over the next line.
+    assert.ok(srtToSec(r.times.get(3)!.start) >= srtToSec(r.times.get(2)!.end))
+    assert.ok(srtToSec(r.times.get(3)!.end) <= srtToSec(r.times.get(4)!.start))
+  })
+
+  it('keeps lines lost at the end in their order, clear of the last line heard', () => {
+    const r = recut(track, cut([0, 0], [1, 4], [2, 8], [3, 12]), { duration: 15 })
+    assert.deepEqual(r.missing, [5, 6])
+    const s = (n: number) => srtToSec(r.times.get(n)!.start)
+    const e = (n: number) => srtToSec(r.times.get(n)!.end)
+    assert.ok(e(4) <= s(5) && s(5) < e(5) && e(5) <= s(6) && s(6) < e(6) && e(6) <= 15)
   })
 
   it('pushes what follows an added shot on', () => {
