@@ -262,7 +262,7 @@ export function Pieces() {
 
       <Grid
         title="Pestañas de idioma"
-        note={<>Pestañas de fichero: la activa se funde con la tabla, las demás van hundidas. Un idioma que se traduce lleva un punto que gira; uno con fallos, un punto ámbar o rojo. La cruz solo aparece al pasar el ratón o en la activa. Comparando, una pestaña se pliega a una tira de 28 px y vuelve al pulsarla.</>}
+        note={<>Pestañas de fichero: la activa se funde con la tabla, las demás van hundidas. Un idioma que se traduce lleva un punto que gira; uno con fallos, un punto ámbar o rojo. La cruz solo aparece al pasar el ratón o en la activa. Comparando, una pestaña se pliega a una tira de 28 px y vuelve al pulsarla. En la tabla encogen a la par hasta el ancho de su nombre, y una línea aparta las cifras del idioma abierto.</>}
       >
         {st => (
           <div className="tabs" role="tablist">

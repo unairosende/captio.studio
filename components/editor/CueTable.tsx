@@ -188,6 +188,10 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
     return all === 'open' || own === 'open' ? 'open' : all ?? own
   }
 
+  // When the tabs do not all fit, the open one is never the one past the edge.
+  const strip = useRef<HTMLDivElement>(null)
+  useEffect(() => { strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [activeTab])
+
   /* ── Search: marks what it finds, ⏎ jumps ───────────────────────────────── */
 
   const [query, setQuery] = useState('')
@@ -488,7 +492,7 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
             <span>in · out</span>
             {compare
               ? allCols.map(tab)
-              : <div className="tabs" role="tablist" aria-label="Idiomas">{allCols.map(tab)}</div>}
+              : <div ref={strip} className="tabs" role="tablist" aria-label="Idiomas">{allCols.map(tab)}</div>}
             {!compare && <><span className="cue-stat">cps</span><span className="cue-stat">car</span></>}
           </div>
           {shown.map((c, i) => {

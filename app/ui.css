@@ -568,6 +568,14 @@ textarea.field { height: auto; min-height: calc(var(--ctl) * 2); padding: var(--
 .cue-tabs > .cue-stat { justify-content: flex-end; }
 .cue-tabs .tabs { background: none; border: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .cue-tabs .tab { height: 36px; }
+/* Con muchos idiomas las pestañas encogen a la par, como las de un
+   navegador, hasta lo que ocupa su nombre y nunca menos: ninguna queda
+   escondida detrás de las cifras mientras quepan enteras. */
+.cue-tabs .tabs > .tab { flex: 0 1 132px; min-width: auto; }
+/* Las cifras son del idioma abierto, no otro idioma: una línea de arriba
+   abajo las aparta de las pestañas y del texto. */
+.tabs + .cue-stat,
+.cue-text + .cue-stat { align-self: stretch; display: flex; align-items: center; justify-content: flex-end; border-left: 1px solid var(--line); }
 .cue-tabs .tab:first-child { border-left: 1px solid var(--line); }
 
 /* Comparando: cada idioma es un panel. Columnas pegadas, separadas por una
