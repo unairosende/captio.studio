@@ -19,14 +19,24 @@ function subscribeHash(listener: () => void): () => void {
  * The video and the project it goes in: one already there, or a new one
  * named here — unless the video is in captio already, from an earlier trip
  * through here: then its sequence opens, or the list of them when there are
- * several.
+ * several. Or a sequence worked on before, found by name: the earlier cut of
+ * the same piece, which takes this video in place of its own and sends to it
+ * from then on (usePortalImport).
  *
  * The link leaves the address bar as soon as it is read — it is a key to the
  * video while it lasts — and waits in this tab; the editor of the project
  * picked offers it where a file would be dropped, and nothing is downloaded
  * until someone there says so.
  */
-export default function ImportarClient({ projects }: { projects: { id: string; name: string }[] }) {
+type Earlier = Pick<SequenceSummary, 'id' | 'name' | 'project_id' | 'updated_at'>
+
+/** Names as typed in a search: no case, no accents. */
+const fold = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/** How many of the organisation's sequences the search shows at once: a short list, not a browser. */
+const SHOWN = 6
+
+export default function ImportarClient({ projects, sequences }: { projects: { id: string; name: string }[]; sequences: Earlier[] }) {
   const router = useRouter()
   // null on the server, which never sees the fragment: nothing is drawn until the browser has read it.
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => null)
@@ -52,6 +62,27 @@ export default function ImportarClient({ projects }: { projects: { id: string; n
     return () => { live = false }
   }, [file, router])
   const many = found && found.file === file ? found.sequences : []
+
+  // Any other sequence, found by its name or its project's: newest first, the latest few before anything is typed.
+  const [search, setSearch] = useState('')
+  const projectName = new Map(projects.map(p => [p.id, p.name]))
+  const already = new Set(many.map(q => q.id))
+  const words = fold(search).split(/\s+/).filter(Boolean)
+  const earlier = sequences
+    .filter(q => !already.has(q.id))
+    .filter(q => { const hay = fold(`${q.name} ${projectName.get(q.project_id) ?? ''}`); return words.every(w => hay.includes(w)) })
+    .slice(0, SHOWN)
+  // Kept with the video, so the editor of that sequence offers it in place of its own.
+  const carryOn = (id: string) => {
+    if (!item) return
+    keepImport({ ...item, sequence: id })
+    router.push(`/translate?sequence=${id}`)
+  }
+  const row = (q: Earlier, open: () => void) => (
+    <button key={q.id} type="button" className="row" disabled={creating} onClick={open}>
+      {q.name} · {projectName.get(q.project_id) ?? 'otro proyecto'} · {new Date(q.updated_at).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}
+    </button>
+  )
 
   const [name, setName] = useState('')
   const [creating, setCreating] = useState(false)
@@ -82,7 +113,6 @@ export default function ImportarClient({ projects }: { projects: { id: string; n
   if (hash === null) return null
   // Said, not left blank: a database asleep can take seconds to answer.
   const checking = Boolean(file) && found?.file !== file
-  const projectName = new Map(projects.map(p => [p.id, p.name]))
 
   return (
     <main className={s.page}>
@@ -101,17 +131,25 @@ export default function ImportarClient({ projects }: { projects: { id: string; n
                   <>
                     <span className="caps">Ya está en captio</span>
                     <div className={s.list}>
-                      {many.map(q => (
-                        <button key={q.id} type="button" className="row" disabled={creating} onClick={() => router.push(`/translate?sequence=${q.id}`)}>
-                          {q.name} · {projectName.get(q.project_id) ?? 'otro proyecto'} · {new Date(q.updated_at).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}
-                        </button>
-                      ))}
+                      {many.map(q => row(q, () => router.push(`/translate?sequence=${q.id}`)))}
                     </div>
+                  </>
+                )}
+                {sequences.length > already.size && (
+                  <>
+                    <label className="caps" htmlFor="importarSeguir">{many.length > 0 ? 'O sigue con otra secuencia ya trabajada' : '¿Sigues con una secuencia ya trabajada?'}</label>
+                    <input id="importarSeguir" className="field" type="search" value={search} placeholder="Busca por nombre o proyecto"
+                      onChange={e => setSearch(e.target.value)} />
+                    <div className={s.list}>
+                      {earlier.map(q => row(q, () => carryOn(q.id)))}
+                      {earlier.length === 0 && <p className={s.hint}>Ninguna secuencia se llama así.</p>}
+                    </div>
+                    <p className={s.hint}>Se abre como la dejaste y te ofrece cambiar su vídeo por este; «Enviar al portal» irá a este desde entonces.</p>
                   </>
                 )}
                 {projects.length > 0 && (
                   <>
-                    <span className="caps">{many.length > 0 ? 'O una secuencia nueva, ¿en qué proyecto?' : '¿En qué proyecto?'}</span>
+                    <span className="caps">{many.length > 0 || sequences.length > already.size ? 'O una secuencia nueva, ¿en qué proyecto?' : '¿En qué proyecto?'}</span>
                     <div className={s.list}>
                       {projects.map(p => (
                         <button key={p.id} type="button" className="row" disabled={creating} onClick={() => router.push(`/translate?project=${p.id}`)}>

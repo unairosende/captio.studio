@@ -29,7 +29,7 @@ import {
   speedLabel,
 } from '@/lib/timeline/transport'
 import { anchoredStart, clampZoom, scrollToShow, visibleWindow, wheelZoom } from '@/lib/timeline/view'
-import { linkedImport } from '@/lib/portalImport'
+import { dropImport, linkedImport } from '@/lib/portalImport'
 import { MAX_UPLOAD_BYTES } from '@/lib/upload'
 import { qualityOf, useSubtitleStore } from '@/store/useSubtitleStore'
 import type { Playback } from '@/types/media'
@@ -1035,6 +1035,19 @@ function Track({ playback, screen, keeping, onLoad }: {
   // The box is 16:9 whatever plays in it; vertical footage pillarboxes.
   const viewer = playback ? (
     <>
+      {/* Picked for this sequence at /importar: a newer cut, to take the place of the one playing. */}
+      {frameio.chosen && frameio.offer && (
+        <div className={s.swap}>
+          <span>Vídeo de Frame.io elegido para esta secuencia: <strong>{frameio.offer.name}</strong>. Los cues no se mueven: si el montaje ha cambiado, cuadra los tiempos.</span>
+          <div className={s.idleActions}>
+            <button className="btn btn-primary" aria-busy={frameio.busy || undefined} disabled={frameio.busy}
+              onClick={() => void frameio.bring(frameio.offer!)}>Cambiar a este vídeo</button>
+            <button className="btn btn-quiet" disabled={frameio.busy} onClick={() => { frameio.setError(null); dropImport() }}>Descartar</button>
+          </div>
+          {frameio.busy && <span role="status">{frameio.progress === null ? 'Descargando de Frame.io…' : `Descargando de Frame.io… ${frameio.progress} %`}</span>}
+          {frameio.error && <span className="err" role="alert">{frameio.error}</span>}
+        </div>
+      )}
       <div className={`picture ${s.screen}`}>
         <video
           ref={videoRef}

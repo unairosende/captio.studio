@@ -34,7 +34,7 @@ export interface PortalVideo {
   name: string
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** A portal video from stored jsonb or a request body, or undefined when it is not one. */
 export function readPortalVideo(raw: unknown): PortalVideo | undefined {

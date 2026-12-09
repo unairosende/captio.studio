@@ -109,12 +109,15 @@ export function useImport() {
  * in this tab (/importar), or a link pasted here. Downloaded in the browser,
  * then handed over the way a file chosen from disk is — to `take`, which says
  * whether it went. The one waiting is offered only to a sequence that is not
- * already tied to another of the portal's videos.
+ * already tied to another of the portal's videos, or to the one picked for it
+ * at /importar (`chosen`): there it replaces the video the sequence had.
  */
 export function usePortalImport(take: (file: File) => boolean) {
   const waiting = parseStoredImport(useSyncExternalStore(subscribeImport, readStoredImport, () => ''))
   const tied = useSubtitleStore(s => s.settings.portal?.file)
-  const offer = waiting && (!tied || !waiting.video || waiting.video.file === tied) ? waiting : null
+  const sequenceId = useSubtitleStore(s => s.sequenceId)
+  const chosen = Boolean(waiting?.sequence) && waiting?.sequence === sequenceId
+  const offer = waiting && (chosen || !tied || !waiting.video || waiting.video.file === tied) ? waiting : null
   /** Undefined while idle; null while the size is unknown. */
   const [progress, setProgress] = useState<number | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
@@ -135,7 +138,7 @@ export function usePortalImport(take: (file: File) => boolean) {
     }
   }
 
-  return { offer, progress, busy: progress !== undefined, error, setError, bring }
+  return { offer, chosen, progress, busy: progress !== undefined, error, setError, bring }
 }
 
 const TEXT_FILE = /\.(srt|vtt|txt|csv)$/i

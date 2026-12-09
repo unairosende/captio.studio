@@ -1,4 +1,4 @@
-import { readPortalVideo, type PortalVideo } from './subtitles/settings.ts'
+import { readPortalVideo, UUID, type PortalVideo } from './subtitles/settings.ts'
 import { MAX_UPLOAD_BYTES } from './upload.ts'
 
 /**
@@ -18,6 +18,12 @@ export interface PortalImport {
   name: string
   /** Which video in the portal it is, when the portal says: what «Enviar al portal» sends back to. */
   video?: PortalVideo
+  /**
+   * The sequence picked for it at /importar, one already worked on — the
+   * earlier cut of the same piece, say. That one is offered the video even
+   * though it is tied to another of the portal's, and taking it ties it here.
+   */
+  sequence?: string
 }
 
 const KEY = 'captio:importar'
@@ -88,7 +94,8 @@ export function parseStoredImport(raw: string): PortalImport | null {
     const item = JSON.parse(raw || 'null') as Partial<PortalImport> | null
     if (!item || typeof item.url !== 'string' || !isFrameioUrl(item.url) || typeof item.name !== 'string') return null
     const video = readPortalVideo(item.video)
-    return { url: item.url, name: item.name.slice(0, MAX_NAME), ...(video ? { video } : {}) }
+    const sequence = typeof item.sequence === 'string' && UUID.test(item.sequence) ? item.sequence : undefined
+    return { url: item.url, name: item.name.slice(0, MAX_NAME), ...(video ? { video } : {}), ...(sequence ? { sequence } : {}) }
   } catch {
     return null
   }

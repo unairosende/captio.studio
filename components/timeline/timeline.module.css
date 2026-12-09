@@ -31,3 +31,6 @@
 .idleLink { display: flex; gap: var(--sp-2); width: 100%; max-width: 40ch; }
 .idleLink .field { flex: 1; min-width: 0; }
 .idleLink .btn { margin-top: 0; }
+/* A newer cut picked for this sequence, offered above the one playing. */
+.swap { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-bottom: 1px solid var(--line); font-size: var(--fs-sm); color: var(--ink-2); }
+.swap .idleActions { justify-content: start; }

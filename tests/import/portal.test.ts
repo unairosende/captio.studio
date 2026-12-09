@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { isFrameioUrl, readImportHash } from '../../lib/portalImport.ts'
+import { isFrameioUrl, parseStoredImport, readImportHash } from '../../lib/portalImport.ts'
 
 describe('a video handed over from a Frame.io portal', () => {
   it('follows only Frame.io links, over https', () => {
@@ -33,5 +33,11 @@ describe('a video handed over from a Frame.io portal', () => {
     assert.equal(readImportHash(`#importar=${encodeURIComponent('https://assets.frame.io/x')}`)?.name, 'Vídeo de Frame.io')
     assert.equal(readImportHash(`#importar=${encodeURIComponent('https://example.com/x.mp4')}&nombre=x`), null)
     assert.equal(readImportHash(''), null)
+  })
+
+  it('remembers the sequence picked to carry on with, and only an id', () => {
+    const url = 'https://assets.frame.io/x', sequence = '3f0c8e2a-1b2c-4d5e-8f90-a1b2c3d4e5f6'
+    assert.equal(parseStoredImport(JSON.stringify({ url, name: 'a.mp4', sequence }))?.sequence, sequence)
+    assert.deepEqual(parseStoredImport(JSON.stringify({ url, name: 'a.mp4', sequence: '../x' })), { url, name: 'a.mp4' })
   })
 })
