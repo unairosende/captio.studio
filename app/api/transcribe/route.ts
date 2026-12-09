@@ -193,7 +193,8 @@ export async function POST(req: NextRequest) {
       // screen as written, glossary or not. When it is not — another language,
       // another text — what was heard is still worth the minutes, and the
       // editor decides what to do with the text.
-      const given = text ? alignText(text, words.filter((_, i) => entries[i].type === 'word')) : null
+      const spoken = words.filter((_, i) => entries[i].type === 'word')
+      const given = text ? alignText(text, spoken) : null
       const aligned = given && given.matched >= Math.min(given.total, words.length) * MIN_AGREEMENT ? given : null
 
       // Each cue remembers what was written for it here, so the hand corrections
@@ -239,6 +240,9 @@ export async function POST(req: NextRequest) {
         text: respell(data?.text ?? ''),
         // Only when a text came: null when it is not what was said.
         ...(given ? { aligned: aligned ? { unheard: aligned.unheard } : null } : {}),
+        // The words themselves, timed, for an editor carrying a finished
+        // track over to this cut (lib/subtitles/recut.ts).
+        ...(body?.words === true ? { words: spoken.map(w => ({ text: w.text, start: w.start, end: w.end })) } : {}),
       })
     } finally {
       // Their copy goes once ours exists and is paid for — after the charge, so
