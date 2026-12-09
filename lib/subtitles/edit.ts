@@ -61,11 +61,12 @@ export function splitCue(
   const at = Math.min(Math.max(1, Math.round(words.length * fraction)), Math.max(1, words.length - 1))
 
   // Neither half is what the machine wrote any more, and comparing either
-  // with the whole would read the other half's words as a correction.
+  // with the whole would read the other half's words as a correction. Nor
+  // was either written from what its half of the original now says.
   return renumber([
     ...subs.slice(0, pos),
-    { ...cue, end: cut, text: words.slice(0, at).join(' '), machine: undefined },
-    { ...cue, start: cut, text: words.slice(at).join(' '), machine: undefined },
+    { ...cue, end: cut, text: words.slice(0, at).join(' '), machine: undefined, sourceKey: undefined },
+    { ...cue, start: cut, text: words.slice(at).join(' '), machine: undefined, sourceKey: undefined },
     ...subs.slice(pos + 1),
   ])
 }

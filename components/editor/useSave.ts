@@ -32,6 +32,35 @@ interface Saved {
 }
 
 /**
+ * The editor's save, as the header owns it, for a job that must send what is
+ * on screen. One save in flight at a time is the header's to keep: a second
+ * instance of `useSave` would carry the same version and conflict with it.
+ */
+let editorSave: (() => Promise<void>) | null = null
+
+/** The header hands its save over here; the return takes it back. */
+export function provideSave(save: () => Promise<void>): () => void {
+  editorSave = save
+  return () => { if (editorSave === save) editorSave = null }
+}
+
+/**
+ * Saved, or false after a few tries.
+ *
+ * The server translates the saved original, never the browser's, because it
+ * charges by it; a line corrected a second ago and not saved would be
+ * translated as it was. Tried more than once because a save already in flight
+ * makes the next one return at once without going.
+ */
+export async function saveBeforeJob(): Promise<boolean> {
+  for (let i = 0; i < 4 && useSubtitleStore.getState().dirty; i++) {
+    if (i > 0) await new Promise(r => setTimeout(r, 1_500))
+    await editorSave?.()
+  }
+  return !useSubtitleStore.getState().dirty
+}
+
+/**
  * Saving, and what can go wrong with it.
  *
  * The version travels with the save so the server can refuse to overwrite

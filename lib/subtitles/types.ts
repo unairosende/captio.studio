@@ -13,6 +13,11 @@ export interface Subtitle {
    * lib/subtitles/corrections.ts. Absent on anything imported or split.
    */
   machine?: string
+  /**
+   * On a translation: a key of the original it was written from, so an edit to
+   * the original can say which translations it left behind. See stale.ts.
+   */
+  sourceKey?: string
 }
 
 export type SubtitleFormat = 'srt' | 'vtt' | 'ass' | 'ttml' | 'csv' | 'txt'

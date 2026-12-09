@@ -12,7 +12,7 @@ import type { AnchorEdit, AnchorOp, CueAuthor, ProjectComment, Proposal } from '
 import type { Playback } from '../types/media.ts'
 import { deleteAnchors, splitAnchors } from '../types/comment.ts'
 import { canAdminSequence } from '../lib/sequence-admin.ts'
-import { DEFAULT_SETTINGS, deleteCue, mergeGlossaries, qcFor, qcTrack, splitCue, type SequenceSettings } from '../lib/subtitles/index.ts'
+import { DEFAULT_SETTINGS, deleteCue, keyBeforeEdit, mergeGlossaries, qcFor, qcTrack, sameWords, sourceKey, splitCue, type SequenceSettings } from '../lib/subtitles/index.ts'
 
 /**
  * Deep enough to cover a session's worth of second thoughts, shallow enough
@@ -349,8 +349,15 @@ interface AppState {
   loadSubtitles: (subs: Subtitle[]) => void
   clearAll: () => void
   setTranslation: (lang: string, subs: Subtitle[]) => void
+  /** Some cues of one language put in place by number, without switching to it: a regeneration's answer. */
+  setCues: (lang: string, cues: Pick<Subtitle, 'index' | 'text' | 'machine' | 'sourceKey'>[]) => void
+  /** A translation rewritten by hand, which makes it current with the original as it reads now. See stale.ts. */
   updateSubtitle: (lang: string, index: number, text: string) => void
-  /** The original's text. Its translations are left alone: whoever changes it knows whether they need redoing. */
+  /**
+   * The original's text. Its translations are left as they are, and the ones
+   * written from what it said before now show as stale: whoever changed it
+   * decides whether they need redoing.
+   */
   updateSource: (index: number, text: string) => void
   /** Timings belong to the cue, not to any one language. */
   retimeSubtitle: (index: number, start: string, end: string) => void
@@ -591,15 +598,34 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     dirty: true,
   })),
 
+  setCues: (lang, cues) => set(s => {
+    const fresh = new Map(cues.map(c => [c.index, c]))
+    // Over the cue as it stands, so a retime made meanwhile keeps its timing.
+    const subs = s.translations[lang]?.map(sub => (fresh.has(sub.index) ? { ...sub, ...fresh.get(sub.index) } : sub))
+    return subs ? { translations: { ...s.translations, [lang]: subs }, dirty: true } : {}
+  }),
+
   updateSubtitle: (lang, index, text) => set(s => {
-    const subs = s.translations[lang]?.map(sub => sub.index === index ? { ...sub, text } : sub) ?? []
+    const original = s.subtitles.find(c => c.index === index)?.text
+    const subs = s.translations[lang]?.map(sub => {
+      if (sub.index !== index) return sub
+      // Rewritten against the original as it reads now. A reflow is not a
+      // rewrite: the layout pass passes through here too, and must not clear
+      // what an edit to the original made stale.
+      const rewritten = original !== undefined && !sameWords(sub.text, text)
+      return { ...sub, text, ...(rewritten ? { sourceKey: sourceKey(original) } : {}) }
+    }) ?? []
     return { translations: { ...s.translations, [lang]: subs }, dirty: true }
   }),
 
-  updateSource: (index, text) => set(s => ({
-    subtitles: s.subtitles.map(sub => (sub.index === index ? { ...sub, text } : sub)),
-    dirty: true,
-  })),
+  updateSource: (index, text) => set(s => {
+    const before = s.subtitles.find(c => c.index === index)?.text
+    return {
+      subtitles: s.subtitles.map(sub => (sub.index === index ? { ...sub, text } : sub)),
+      translations: before === undefined ? s.translations : keyBeforeEdit(s.translations, index, before),
+      dirty: true,
+    }
+  }),
 
   pushUndo: edit => set(s => ({
     past: [...s.past, { ...snapshot(s), edit }].slice(-UNDO_DEPTH),

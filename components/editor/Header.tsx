@@ -12,7 +12,7 @@ import { onlyTheAdmin } from '@/lib/sequence-admin'
 import { canAdmin, useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
-import { useSave } from './useSave'
+import { provideSave, useSave } from './useSave'
 
 /** How long after the last change an autosave goes: a pause in the typing, not every key. */
 const AUTOSAVE_MS = 2000
@@ -69,6 +69,12 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
   const mayAdmin = useSubtitleStore(canAdmin)
   const save = useSave()
   const autosave = useSyncExternalStore(subscribeAutosave, readAutosave, () => true)
+
+  // The jobs that translate what is on screen save through this instance, so
+  // only one save is ever in flight (see saveBeforeJob).
+  const saveRef = useRef(save.save)
+  useEffect(() => { saveRef.current = save.save })
+  useEffect(() => provideSave(() => saveRef.current()), [])
 
   // The same save ⌘S does, a moment after the last change — the version check
   // included, so a colleague's work still raises the question rather than

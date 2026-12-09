@@ -67,12 +67,14 @@ export const CUES: {
   review?: 'open' | 'done'
   /** Who last wrote it, as its corner says: name and when, for the hover. */
   by?: { name: string; when: string }
+  /** Written from an original that has changed since: its other corner says so, and regenerates it. */
+  stale?: boolean
 }[] = [
   {
     n: 1, tin: '00:00:03,360', tout: '00:00:08,960',
     es: ['Tienes un sentimiento que las cosas cuestan', 'más a veces de conservar que de enamorarse.'],
     en: ['You get the feeling that sometimes', 'things cost more to hold on to than to fall in love.'],
-    cps: '15,5', chars: '43/46', qc: 'ok', by: { name: 'Bea Ruiz', when: 'hace 2 horas' },
+    cps: '15,5', chars: '43/46', qc: 'ok', by: { name: 'Bea Ruiz', when: 'hace 2 horas' }, stale: true,
   },
   {
     n: 2, tin: '00:00:16,800', tout: '00:00:19,280',
@@ -96,6 +98,10 @@ export const CUES: {
 
 type Cue = (typeof CUES)[number]
 
+/** What the stale corner says on hover, in the guide as in the table. */
+const STALE_TITLE = 'El original cambió después de traducir esta línea. Pulsa para regenerarla'
+
+
 /** One language at a time, the one whose tab is open: the same table the
  *  editor draws. Editing happens in the cell, and that is the row's active
  *  state — a cue is selected or it is being corrected, nothing in between. */
@@ -108,7 +114,7 @@ function CueRow({ c, selected = false, editing = false, busy = false, ...rest }:
         ? <div className="cue-text"><span className="skeleton" style={{ width: '70%' }} /><span className="skeleton" style={{ width: '85%' }} /></div>
         : editing
           ? <div className="cue-text" data-active=""><textarea className="cue-edit" defaultValue={c.es.join('\n')} wrap="off" aria-label="Texto del cue" readOnly /></div>
-          : <div className="cue-text" data-review={c.review}><div>{c.es[0]}</div><div>{c.es[1]}</div>{c.by && <span className="cue-by" title={`${c.by.name} · ${c.by.when}`}>{initials(c.by.name)}</span>}</div>}
+          : <div className="cue-text" data-review={c.review}><div>{c.es[0]}</div><div>{c.es[1]}</div>{c.by && <span className="cue-by" title={`${c.by.name} · ${c.by.when}`}>{initials(c.by.name)}</span>}{c.stale && <button className="cue-stale" title={STALE_TITLE}>↻ regenerar</button>}</div>}
       <span className="cue-stat">{busy ? '—' : c.cps}</span>
       <span className="cue-stat">{busy ? '—' : c.chars}</span>
     </div>
@@ -289,7 +295,7 @@ export function Pieces() {
 
       <Grid
         title="Fila de cue"
-        note={<>Altura fija de 56 px. Seleccionada, neutra; corrigiendo, el texto se edita en su sitio; con aviso, un tick ámbar en el margen y la cifra en ámbar; con error, en rojo. Cargando, la traducción se convierte en esqueleto y la fila sigue midiendo lo mismo.</>}
+        note={<>Altura fija de 56 px. Seleccionada, neutra; corrigiendo, el texto se edita en su sitio; con aviso, un tick ámbar en el margen y la cifra en ámbar; con error, en rojo. Cargando, la traducción se convierte en esqueleto y la fila sigue midiendo lo mismo. Una traducción hecha desde un original que cambió después lo dice en la esquina de abajo, en gris, y esa esquina la regenera.</>}
         na={{ deshabilitado: 'no hay cues deshabilitados: se editan o no existen' }}
         wide
       >

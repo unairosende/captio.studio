@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { ago } from '@/lib/ago'
 import { initials } from '@/lib/initials'
 import { shortLang } from '@/lib/lang'
-import { cueCps, nameFixed, qcFor, srtToSec, type Substitution } from '@/lib/subtitles'
+import { cueCps, nameFixed, qcFor, srtToSec, staleIn, type Substitution } from '@/lib/subtitles'
 import { playheadSeconds, seekTo } from '@/lib/timeline/playhead'
 import { onlyTheAdmin } from '@/lib/sequence-admin'
 import { canAdmin, qualityOf, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
@@ -15,7 +15,10 @@ import s from './editor.module.css'
 import { PanelRightIcon } from './icons'
 import Intake from './Intake'
 import RespellOffer from './RespellOffer'
-import { sourceLabel } from './useJobs'
+import { sourceLabel, useRegenerate } from './useJobs'
+
+/** What the stale corner says on hover. */
+const STALE_TITLE = 'El original cambió después de traducir esta línea. Pulsa para regenerarla'
 
 export type Filter = 'warn' | 'error' | 'noted' | null
 
@@ -98,6 +101,28 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
   const bySource = useMemo(() => new Map(subtitles.map(c => [c.index, c])), [subtitles])
   const cueOf = (col: Col, index: number): Subtitle | undefined =>
     col === 'source' ? bySource.get(index) : byLang.get(col)?.get(index)
+
+  /* Translations written from an original that has changed since, by
+     language, and the way to write them again: one cue, or all of them. */
+  const staleBy = useMemo(
+    () => new Map(Object.keys(translations).map(l => [l, staleIn(subtitles, translations[l] ?? [])])),
+    [subtitles, translations],
+  )
+  // From the original's tab, every language's; from a language's, its own.
+  const staleHere = (activeTab === 'source' ? [...staleBy.keys()] : [activeTab])
+    .map(lang => ({ lang, indexes: [...(staleBy.get(lang) ?? [])] }))
+  const staleCount = staleHere.reduce((n, c) => n + c.indexes.length, 0)
+  const regen = useRegenerate()
+  const [regenError, setRegenError] = useState<string | null>(null)
+  async function regenerate(cells: { lang: string; indexes: number[] }[]) {
+    setRegenError(null)
+    setRegenError(await regen.run(cells))
+  }
+  /** One cue, in the open language — or, from the original's tab, in every language it has. */
+  function regenerateCue(index: number) {
+    const ls = activeTab === 'source' ? langs.filter(l => cueOf(l, index)?.text.trim()) : [activeTab]
+    void regenerate(ls.map(lang => ({ lang, indexes: [index] })))
+  }
 
   const quality = qcByLang.get(activeTab)
   const warns = quality ? [...quality.values()].filter(q => q.status === 'warn').length : 0
@@ -365,6 +390,14 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
         {warns > 0 && <button className={s.count} data-tone="warn" aria-pressed={filter === 'warn'} onClick={() => onFilter(filter === 'warn' ? null : 'warn')}>{warns} avisos</button>}
         {errs > 0 && <button className={s.count} data-tone="danger" aria-pressed={filter === 'error'} onClick={() => onFilter(filter === 'error' ? null : 'error')}>{errs} errores</button>}
         {!!notes?.length && <button className={s.count} data-tone="note" aria-pressed={filter === 'noted'} onClick={() => onFilter(filter === 'noted' ? null : 'noted')}>{notes.length} notas</button>}
+        {staleCount > 0 && (
+          <button className="btn btn-quiet" aria-busy={translateJob.running || undefined} disabled={translateJob.running}
+            title={activeTab === 'source' ? 'Traducciones hechas desde un original que ha cambiado, en todos los idiomas' : undefined}
+            onClick={() => void regenerate(staleHere)}>
+            ↻ Regenerar {staleCount} {staleCount === 1 ? 'desactualizada' : 'desactualizadas'}
+          </button>
+        )}
+        {regenError && <span className={s.jobMsg} data-tone="danger" role="alert">{regenError}</span>}
 
         <div className={s.view}>
           <div className="seg" role="group" aria-label="Vista">
@@ -454,6 +487,9 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
                     qc={compare ? tone(qcByLang.get(col)?.get(c.index)?.status) : undefined}
                     review={reviewOf(col, c.index)}
                     by={byCell.get(`${c.index}:${col}`)}
+                    stale={col !== 'source' && !!staleBy.get(col)?.has(c.index)}
+                    busy={translateJob.running}
+                    onRegenerate={() => void regenerate([{ lang: col, indexes: [c.index] }])}
                     active={col === activeTab}
                     editing={editing?.index === c.index && editing.col === col ? editing.caret : null}
                     onEdit={caret => startEdit(c.index, col, caret)}
@@ -491,6 +527,11 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
             onClick={() => { setCtx(null); comment(ctx.index) }}>
             Comentar{openOn.get(ctx.index) ? ` · ${openOn.get(ctx.index)} abiertos` : ''}
           </button>
+          <button className="menu-item" role="menuitem" disabled={!langs.length || translateJob.running}
+            title={langs.length ? undefined : 'Todavía no hay traducciones'}
+            onClick={() => { setCtx(null); regenerateCue(ctx.index) }}>
+            {activeTab === 'source' ? 'Regenerar sus traducciones' : 'Regenerar la traducción'}
+          </button>
           <button className="menu-item" role="menuitem" onClick={() => { setCtx(null); split(ctx.index) }}>Partir por el cabezal</button>
           <div className="menu-sep" />
           <button className="menu-item danger" role="menuitem" onClick={() => { setCtx(null); remove(ctx.index) }}>Borrar en todos los idiomas</button>
@@ -498,13 +539,15 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
       )}
 
       {/* The palette reads every [data-cmd] on the page; the menu above is
-          only there while it is open, so the same three live here unseen. */}
+          only there while it is open, so the same ones live here unseen. */}
       <span hidden>
         <button data-cmd="Buscar en los cues" data-cmd-hint="⌘F" onClick={() => searchRef.current?.focus()} />
         {langs.length > 0 && (compare
           ? <button data-cmd="Ver un solo idioma" onClick={() => setViewMode('list')} />
           : <button data-cmd="Comparar los idiomas" onClick={() => setViewMode('compare')} />)}
         {selected !== null && sequenceId && <button data-cmd="Comentar este cue" onClick={() => comment(selected)} />}
+        {selected !== null && langs.length > 0 && <button data-cmd="Regenerar la traducción del cue" onClick={() => regenerateCue(selected)} />}
+        {staleCount > 0 && <button data-cmd="Regenerar las traducciones desactualizadas" onClick={() => void regenerate(staleHere)} />}
         {selected !== null && <button data-cmd="Partir el cue por el cabezal" onClick={() => split(selected)} />}
         {selected !== null && <button data-cmd="Borrar el cue" onClick={() => remove(selected)} />}
       </span>
@@ -525,13 +568,18 @@ type Review = 'open' | 'done'
 /** Who last wrote a cell, as its corner shows it. */
 type By = { initials: string; title: string }
 
-function Cell({ text, query, qc, review, by, active, editing, onEdit, onCommit, onDone, onTab }: {
+function Cell({ text, query, qc, review, by, stale, busy, onRegenerate, active, editing, onEdit, onCommit, onDone, onTab }: {
   text: string
   /** What the search is looking for, lower-cased and trimmed. */
   query: string
   qc?: 'warn' | 'danger'
   review?: Review
   by?: By
+  /** Written from an original that has changed since. */
+  stale?: boolean
+  /** A translation job is running, so another cannot start. */
+  busy?: boolean
+  onRegenerate?: () => void
   /** Whether this is the language being corrected: the white column. */
   active: boolean
   /** The caret to start at while this cell is the one being edited, or null. */
@@ -596,6 +644,11 @@ function Cell({ text, query, qc, review, by, active, editing, onEdit, onCommit, 
       onMouseDown={e => { if (e.button === 0) { e.preventDefault(); onEdit(caretAt(e, e.currentTarget)) } }}>
       {lines.slice(0, 2).map((l, i) => <div key={i}>{highlight(l, query)}</div>)}
       {by && <span className="cue-by" title={by.title}>{by.initials}</span>}
+      {stale && over <= 0 && (
+        // Its own press: the cell's would open the field.
+        <button className="cue-stale" title={STALE_TITLE} disabled={busy}
+          onMouseDown={e => e.stopPropagation()} onClick={() => onRegenerate?.()}>↻ regenerar</button>
+      )}
     </div>
   )
 

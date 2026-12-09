@@ -23,11 +23,14 @@ import {
   rowsToXlsx,
   sheetRows,
   slugify,
+  sourceKey,
   transcriptDocx,
   transcriptText,
 } from '@/lib/subtitles'
 import type { Playback } from '@/types/media'
 import type { Subtitle } from '@/types/subtitle'
+
+import { saveBeforeJob } from './useSave'
 
 /**
  * What the pipeline does, separated from how it looks.
@@ -103,10 +106,15 @@ export function useTranslate() {
   const spent = useSpent()
 
   async function start(lang: string) {
+    if (!lang || !useSubtitleStore.getState().subtitles.length) return
+    // What is on screen, saved: the server translates the saved original.
+    if (!(await saveBeforeJob())) {
+      useSubtitleStore.getState().setTranslateJob({ running: false, progress: 0, message: '', error: 'No he podido guardar la secuencia; guárdala y vuelve a traducir.' })
+      return
+    }
     const { subtitles, srcLang, settings, sequenceId, projectId, setTranslateJob, setTranslation, pushUndo, epoch, renumbered } =
       useSubtitleStore.getState()
     const glossary = termsInForce(useSubtitleStore.getState())
-    if (!lang || !subtitles.length) return
     // The server translates the saved lines (it charges by them), so there must be some.
     if (!sequenceId) {
       setTranslateJob({ running: false, progress: 0, message: '', error: 'Espera a que se guarde la secuencia y vuelve a traducir.' })
@@ -127,17 +135,14 @@ export function useTranslate() {
     // shortcut: a track whose every line is remembered is translated without a
     // request, so a never-billed import identical to earlier work costs no
     // minutes — vanishingly rare; bill it here if it ever is not.
-    const memory = projectId
-      ? await api<{ memory?: Record<string, string> }>(`/api/projects/${projectId}/memory?lang=${encodeURIComponent(lang)}`)
-      : null
-    const remembered = memory?.ok ? memory.json.memory ?? {} : {}
+    const memory = await remembered(projectId, lang)
     for (const s of subtitles) {
-      const text = recall(remembered, s.text)
-      if (text !== undefined) translated.set(s.index, { ...s, text, machine: text })
+      const text = recall(memory, s.text)
+      if (text !== undefined) translated.set(s.index, { ...s, text, machine: text, sourceKey: sourceKey(s.text) })
     }
     const todo = subtitles.filter(s => !translated.has(s.index))
     // The rest still go to the model, with the corrected lines that most resemble each batch as examples.
-    const like = correctionsLike(remembered)
+    const like = correctionsLike(memory)
 
     // Opening another sequence stops the job: its words would land in that one.
     const abandoned = () => {
@@ -190,7 +195,7 @@ export function useTranslate() {
         // language but presented as translated ships as finished work.
         const parsed = data.translations as string[]
         // `machine` is the translation's own, not the source cue's it was spread from.
-        batch.forEach((s, j) => translated.set(s.index, { ...s, text: parsed[j] ?? s.text, machine: parsed[j] }))
+        batch.forEach((s, j) => translated.set(s.index, { ...s, text: parsed[j] ?? s.text, machine: parsed[j], sourceKey: sourceKey(s.text) }))
         setTranslateJob({
           progress: Math.round((i + batch.length) / todo.length * 100),
           message: `Traduciendo… ${Math.min(i + BATCH, todo.length)}/${todo.length}`,
@@ -214,7 +219,7 @@ export function useTranslate() {
     // On the track as it stands now, so a cue retimed meanwhile keeps its new timing.
     const result = useSubtitleStore.getState().subtitles.map(s => {
       const t = translated.get(s.index)
-      return t ? { ...s, text: t.text, machine: t.machine } : s
+      return t ? { ...s, text: t.text, machine: t.machine, sourceKey: t.sourceKey } : s
     })
     const recalled = subtitles.length - todo.length
     // Its own undo step. Without one, ⌘Z on a typo corrected meanwhile took the
@@ -231,6 +236,101 @@ export function useTranslate() {
   }
 
   return { start }
+}
+
+/**
+ * What the team corrected into `lang`, in this project or another of the
+ * client's. Empty without a project, or if it cannot be read: the job runs as
+ * it always did.
+ */
+async function remembered(projectId: string | null, lang: string): Promise<Record<string, string>> {
+  if (!projectId) return {}
+  const r = await api<{ memory?: Record<string, string> }>(`/api/projects/${projectId}/memory?lang=${encodeURIComponent(lang)}`)
+  return r.ok ? r.json.memory ?? {} : {}
+}
+
+/* ── Regenerar ──────────────────────────────────────────────────────────── */
+
+/**
+ * Translate some cues again, in place: the ones whose original changed since,
+ * or one somebody wants another take of.
+ *
+ * The same request a whole translation makes, for just these cues. The server
+ * reads the saved original and the lines around each batch (lib/ai/context.ts),
+ * so a single line is written to continue its neighbours — and every other
+ * line of the language, hand corrections included, stays as it is, which is
+ * what retranslating the whole language cannot promise.
+ */
+export function useRegenerate() {
+  const spent = useSpent()
+
+  /** What went wrong, for whoever asked, or null. */
+  async function run(cells: { lang: string; indexes: number[] }[]): Promise<string | null> {
+    const todo = cells.filter(c => c.indexes.length)
+    const count = todo.reduce((n, c) => n + c.indexes.length, 0)
+    const job = useSubtitleStore.getState().setTranslateJob
+    if (!count || useSubtitleStore.getState().translateJob.running) return null
+    const fail = (error: string) => { job({ running: false, progress: 0, message: '', error }); return error }
+
+    job({ running: true, progress: 0, message: `Regenerando ${count} ${count === 1 ? 'cue' : 'cues'}…`, error: null })
+    if (!(await saveBeforeJob())) return fail('No he podido guardar la secuencia; guárdala y vuelve a regenerar.')
+    const { subtitles, srcLang, settings, sequenceId, projectId, epoch, renumbered } = useSubtitleStore.getState()
+    if (!sequenceId) return fail('Guarda la secuencia antes de regenerar.')
+    const glossary = termsInForce(useSubtitleStore.getState())
+    const bySource = new Map(subtitles.map(s => [s.index, s]))
+
+    const fresh = new Map<string, Pick<Subtitle, 'index' | 'text' | 'machine' | 'sourceKey'>[]>()
+    let finished = 0
+    for (const { lang, indexes } of todo) {
+      const like = correctionsLike(await remembered(projectId, lang))
+      // A blank original has nothing to translate; the server would answer it with nothing.
+      const cues = [...new Set(indexes)].sort((a, b) => a - b).map(i => bySource.get(i)).filter((c): c is Subtitle => !!c?.text.trim())
+      const out: Pick<Subtitle, 'index' | 'text' | 'machine' | 'sourceKey'>[] = []
+      for (let i = 0; i < cues.length; i += TRANSLATION_BATCH) {
+        const batch = cues.slice(i, i + TRANSLATION_BATCH)
+        try {
+          const data = await must('/api/translate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              task: 'translate',
+              cues: batch.map(s => s.text),
+              cueNumbers: batch.map(s => s.index),
+              targetLang: lang,
+              sourceLang: srcLang,
+              ...settings,
+              sequenceId,
+              glossary,
+              corrections: like(batch.map(s => s.text)),
+            }),
+          })
+          if (data.error) throw new Error(data.error)
+          const parsed = data.translations as string[]
+          batch.forEach((s, j) => {
+            if (parsed[j] !== undefined) out.push({ index: s.index, text: parsed[j], machine: parsed[j], sourceKey: sourceKey(s.text) })
+          })
+        } catch (e: unknown) {
+          spent()
+          return fail(e instanceof Error ? e.message : 'Error')
+        }
+        finished += batch.length
+        job({ progress: Math.round(finished / count * 100), message: `Regenerando… ${finished}/${count}` })
+      }
+      fresh.set(lang, out)
+    }
+
+    spent()
+    if (reopened(epoch)) return fail('Se abrió otra secuencia; la regeneración se detuvo sin aplicarse.')
+    // By number, like a whole translation: once the numbers have moved, a line would land under the wrong cue.
+    if (renumberedSince(renumbered)) return fail('Se partieron o borraron cues mientras tanto; vuelve a regenerar.')
+    const { pushUndo, setCues } = useSubtitleStore.getState()
+    pushUndo()
+    for (const [lang, cues] of fresh) setCues(lang, cues)
+    job({ running: false, progress: 100, message: `Listo — ${finished} ${finished === 1 ? 'cue regenerado' : 'cues regenerados'}`, error: null })
+    return null
+  }
+
+  return { run }
 }
 
 /* ── Transcribir ────────────────────────────────────────────────────────── */
