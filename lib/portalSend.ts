@@ -21,6 +21,11 @@ export interface PortalSend {
   /** The sequence's name, for the portal to say where it came from. */
   nombre: string
   /**
+   * The language's name, for one the portal cannot name from its code: the
+   * tab's own («Vlaams» for a code typed by hand, vla). Null for the rest.
+   */
+  etiqueta: string | null
+  /**
    * The sequence, for the client's review link the portal shows beside the
    * video. Unchecked here: linkForSequence refuses anything that is not one of
    * this organisation's sequences. Null for one never saved.
@@ -30,6 +35,8 @@ export interface PortalSend {
 
 /** The portal's own ceiling for one subtitle file. */
 export const MAX_PORTAL_TEXT = 1024 * 1024
+/** The portal's own ceiling for a language's name. */
+export const MAX_PORTAL_ETIQUETA = 40
 
 /** A language code as the portal stores it (BCP-47 in lower case: 'es', 'nl-be'). The portal's own pattern. */
 export const PORTAL_IDIOMA = /^[a-z]{2,3}(-[a-z0-9]{2,8}){0,3}$/
@@ -43,7 +50,8 @@ export function readPortalSend(raw: unknown): PortalSend | null {
   if (!video || !PORTAL_IDIOMA.test(idioma) || !texto.startsWith('WEBVTT') || texto.length > MAX_PORTAL_TEXT) return null
   const nombre = typeof v.nombre === 'string' ? v.nombre.trim().slice(0, 200) : ''
   const sequence = typeof v.sequence === 'string' ? v.sequence : null
-  return { project: video.project, file: video.file, idioma, texto, nombre, sequence }
+  const etiqueta = typeof v.etiqueta === 'string' ? v.etiqueta.replace(/\s+/g, ' ').trim().slice(0, MAX_PORTAL_ETIQUETA) || null : null
+  return { project: video.project, file: video.file, idioma, texto, nombre, etiqueta, sequence }
 }
 
 /** What captio tells the person who pressed the button, from the portal's answer. */

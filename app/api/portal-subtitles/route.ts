@@ -64,6 +64,7 @@ export async function POST(req: NextRequest) {
       idioma: send.idioma,
       texto: send.texto,
       nombre: send.nombre,
+      etiqueta: send.etiqueta,
       // Who pressed it, for the portal's record; it grants nothing there.
       autor: user.email,
       revision: link ? { url: `${SITE_URL}/r/${link.token}/${link.sequence_id}`, caduca: link.expires_at } : null,

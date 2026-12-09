@@ -10,10 +10,14 @@ const texto = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHola\n'
 describe('«Enviar al portal»', () => {
   it('takes a video, a language code and a WebVTT file', () => {
     assert.deepEqual(readPortalSend({ project, file, idioma: 'PT-BR', texto, nombre: ' Spot ' }),
-      { project, file, idioma: 'pt-br', texto, nombre: 'Spot', sequence: null })
+      { project, file, idioma: 'pt-br', texto, nombre: 'Spot', etiqueta: null, sequence: null })
     assert.equal(readPortalSend({ project, file, idioma: 'es', texto, sequence: project })?.sequence, project)
     // A code typed by hand for a language captio cannot name: Flemish.
     assert.equal(readPortalSend({ project, file, idioma: 'nl-BE', texto })?.idioma, 'nl-be')
+    // …under the name of its tab, in the portal's size
+    assert.equal(readPortalSend({ project, file, idioma: 'vla', texto, etiqueta: '  Vlaams\n ' })?.etiqueta, 'Vlaams')
+    assert.equal(readPortalSend({ project, file, idioma: 'vla', texto, etiqueta: 'x'.repeat(60) })?.etiqueta?.length, 40)
+    assert.equal(readPortalSend({ project, file, idioma: 'vla', texto, etiqueta: '   ' })?.etiqueta, null)
   })
 
   it('refuses anything the portal could not file under a video and a language', () => {

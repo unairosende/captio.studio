@@ -48,6 +48,8 @@ export default function SendToPortal() {
   const known = lang ? resolveLanguage(lang)?.code.toLowerCase() ?? null : null
   const typed = lang && !known ? (codes[lang] ?? '').trim().toLowerCase() : ''
   const idioma = known ?? (PORTAL_IDIOMA.test(typed) ? typed : null)
+  // A language captio cannot name goes under the tab's name, not the bare code the portal would show
+  const etiqueta = lang && !known ? lang.charAt(0).toUpperCase() + lang.slice(1) : null
   const label = activeTab === 'source' ? 'el original' : shortLang(activeTab)
   const cues = activeTab === 'source' ? subtitles : translations[activeTab]
 
@@ -56,7 +58,7 @@ export default function SendToPortal() {
     if (!texto || !idioma) return
     setBusy(true)
     setError(null)
-    const r = await send<PortalReply>('/api/portal-subtitles', { project: video.project, file: video.file, idioma, texto, nombre: sequenceName, sequence: sequenceId })
+    const r = await send<PortalReply>('/api/portal-subtitles', { project: video.project, file: video.file, idioma, etiqueta, texto, nombre: sequenceName, sequence: sequenceId })
     setBusy(false)
     if (!r.ok) {
       setError({ idioma, text: r.error })
@@ -85,11 +87,11 @@ export default function SendToPortal() {
           ? <>Al vídeo «{video.name || 'Vídeo de Frame.io'}». Si ese idioma ya está publicado, el cliente verá el cambio.</>
           : !lang
             ? 'Di en Propiedades en qué idioma está el original para poder enviarlo.'
-            : `captio no sabe qué código lleva «${lang}». Escribe el que quieras para el portal: nl-be es el flamenco; pt-br, el portugués de Brasil.`}
+            : `captio no sabe qué código lleva «${lang}». Escribe el que quieras para el portal: nl-be es el flamenco; pt-br, el portugués de Brasil. Allí saldrá como «${etiqueta}».`}
       </div>}
       {done && (
         <div ref={box} className={`${s.portalSent} ${s.follows}`} role="status">
-          <strong>✓ En el portal · {done.idioma.toUpperCase()} · {done.at}</strong>
+          <strong>✓ En el portal · {etiqueta ?? done.idioma.toUpperCase()} · {done.at}</strong>
           <span>Al vídeo «{video.name || 'Vídeo de Frame.io'}».</span>
           <span>
             {done.publicado === true ? 'Ya estaba publicado: el cliente ve el cambio.'
