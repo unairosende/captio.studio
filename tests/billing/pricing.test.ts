@@ -76,8 +76,8 @@ describe('priced per million tokens', () => {
 
 describe('when the price is not known', () => {
   it('records zero for a model missing from the table', () => {
-    // The translation fallback is the real case: a batch served by Groq is
-    // metered, but nothing in PRICES names it, and a guess in this column would
+    // The translation fallback is the real case: a batch served by a model the
+    // table forgot is metered, but nothing names its price, and a guess here would
     // be indistinguishable from a figure somebody can invoice against.
     withPrices(PRICES)
     assert.equal(costUsd('llama-3.3-70b-versatile', { unitsIn: 200_000, unitsOut: 40_000 }), 0)

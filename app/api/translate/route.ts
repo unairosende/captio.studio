@@ -35,10 +35,12 @@ export const maxDuration = 300
  * somebody's model, and a key to rotate — real cost, for a choice nobody
  * wanted.
  *
- * Gemini, then Groq, stay as fallbacks that never appear in the interface. One
- * provider would mean one outage takes the product down, and rate limits are
- * routine; a customer who never picked Claude should not have to hear that it
- * is busy.
+ * Gemini stays as a fallback that never appears in the interface. One provider
+ * would mean one outage takes the product down, and rate limits are routine; a
+ * customer who never picked Claude should not have to hear that it is busy.
+ *
+ * Groq was a second fallback until 2026-12-09. Its free tier refused the second
+ * batch in a row, so it rescued little, and it was one more subprocessor.
  */
 
 /**
@@ -70,19 +72,6 @@ const CLAUDE_TIMEOUT_MS = 60_000
 const GEMINI_MODEL = 'gemini-3.5-flash-lite'
 
 /**
- * The fallback, and it needs the same check the primary got.
- *
- * `llama-3.3-70b-versatile` was here and answers 404: Groq retired every Llama
- * chat model, leaving only the prompt-guard classifiers under that name. The
- * fallback had therefore been dead for as long as it had been unused — which is
- * the failure mode of a fallback nobody exercises, and the reason this one is
- * now tested against the live API rather than assumed.
- */
-const FALLBACK_MODEL = 'openai/gpt-oss-120b'
-
-const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
-
-/**
  * How long a provider gets before we stop waiting for it.
  *
  * There is a proxy in front of this deployment that gives up at around a
@@ -94,18 +83,11 @@ const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions'
  * Sixty seconds because Gemini's latency on a real batch is not a number, it is
  * a range: the same prompt measured 14s, 53s and 87s within one afternoon, with
  * intermittent 503s in between, and the spread is thinking tokens rather than
- * network. Cutting shorter would send ordinary batches to the fallback and
- * quietly change which provider does the work; cutting longer would not fit
- * under the proxy with the fallback's turn still to come.
+ * network. Cutting shorter would fail ordinary batches, since nothing comes
+ * after Gemini; cutting longer would not fit in the function's lifetime with
+ * Claude's minute already spent in front of it.
  */
 const GEMINI_TIMEOUT_MS = 60_000
-
-/**
- * The fallback answers in under a second when it answers at all, so its budget
- * only has to cover a bad day rather than a slow one — and what is left of the
- * proxy's patience has to cover it.
- */
-const GROQ_TIMEOUT_MS = 20_000
 
 /**
  * Gemini spends output budget on its thinking pass before writing a single
@@ -114,40 +96,6 @@ const GROQ_TIMEOUT_MS = 20_000
  * a budget that was too small.
  */
 const MAX_OUTPUT_TOKENS = 16_000
-
-/**
- * Groq's ceiling is the account's, not the model's.
- *
- * On the on-demand tier the whole request — prompt plus reply — is measured
- * against 8,000 tokens per minute, and asking for 16,000 is refused with a 413
- * before a single token is generated. Half the budget for the reply leaves the
- * other half for a full batch of cues.
- *
- * Raise this the day the Groq account moves off the free tier, not before: the
- * number that matters is on the billing page, not in the model card.
- */
-const GROQ_MAX_OUTPUT_TOKENS = 4_000
-
-/**
- * The longest wait for Groq's minute to refill before giving up on it.
- *
- * At 8,000 tokens a minute and about 5,000 asked per batch, the second batch
- * in a row overruns the budget by a few seconds — and Groq says how many. That
- * is what happened on 2026-12-07 while Gemini was refusing with "high demand":
- * the fallback served one batch and refused the next with "try again in
- * 2.4525s", and the whole translation failed over two and a half seconds.
- * Longer than this would not fit under the proxy (see GEMINI_TIMEOUT_MS) with
- * the retry still to make.
- */
-const GROQ_MAX_WAIT_S = 10
-
-/** Seconds Groq asks for before the next request, or NaN. Its header, else its message, which is what was seen. */
-function groqWait(res: Response, message: string): number {
-  const header = Number(res.headers.get('retry-after') ?? NaN)
-  if (header > 0) return header
-  const m = /try again in (?:(\d+)m)?([\d.]+)s/.exec(message)
-  return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : NaN
-}
 
 /** How many cues one request may carry. Enough for a batch, far short of a film. */
 const MAX_CUES = 60
@@ -220,46 +168,12 @@ async function callGemini(prompt: string): Promise<ProviderResult> {
   }
 }
 
-async function callGroq(prompt: string, retried = false): Promise<ProviderResult> {
-  const key = process.env.GROQ_API_KEY
-  if (!key) throw new Error('Groq is not configured')
-
-  const res = await fetch(GROQ_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({
-      model: FALLBACK_MODEL,
-      temperature: 0.3,
-      max_tokens: GROQ_MAX_OUTPUT_TOKENS,
-      messages: [{ role: 'user', content: prompt }],
-    }),
-    signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
-  })
-  const data = await res.json()
-  if (!res.ok || data.error) {
-    const message: string = data?.error?.message ?? `HTTP ${res.status}`
-    // Once: a second refusal means the minute is not refilling, and waiting again would outlast the proxy.
-    const wait = res.status === 429 && !retried ? groqWait(res, message) : NaN
-    if (wait <= GROQ_MAX_WAIT_S) {
-      console.warn(`groq over its per-minute budget, retrying in ${wait}s`)
-      await new Promise(r => setTimeout(r, wait * 1000))
-      return callGroq(prompt, true)
-    }
-    throw new Error(message)
-  }
-  return {
-    text: data?.choices?.[0]?.message?.content ?? '',
-    tokensIn: data?.usage?.prompt_tokens ?? 0,
-    tokensOut: data?.usage?.completion_tokens ?? 0,
-  }
-}
-
 /**
- * Claude, then Gemini, then Groq once each.
+ * Claude, then Gemini once if Claude would not answer.
  *
- * Bounded to one try per provider: a prompt two of them reject will usually be
- * rejected by anything, and a loop of fallbacks turns one bad request into a
- * bill. Without a Claude key the chain starts at Gemini, as it did before.
+ * Bounded to one try each: a prompt Claude rejects will usually be rejected by
+ * anything, and a loop of fallbacks turns one bad request into a bill. Without
+ * a Claude key, Gemini is the whole chain.
  */
 async function translate(prompt: string): Promise<ProviderResult & { model: string }> {
   if (process.env.ANTHROPIC_API_KEY) {
@@ -269,13 +183,7 @@ async function translate(prompt: string): Promise<ProviderResult & { model: stri
       console.warn('claude failed, falling back to gemini:', err)
     }
   }
-  try {
-    return { ...(await callGemini(prompt)), model: GEMINI_MODEL }
-  } catch (primary) {
-    if (!process.env.GROQ_API_KEY) throw primary
-    console.warn('gemini failed, falling back to groq:', primary)
-    return { ...(await callGroq(prompt)), model: FALLBACK_MODEL }
-  }
+  return { ...(await callGemini(prompt)), model: GEMINI_MODEL }
 }
 
 /**
