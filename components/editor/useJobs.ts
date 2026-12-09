@@ -523,8 +523,30 @@ async function cleanUp(
  * object storage — routing them through our own API would cap the file at the
  * platform's request-body limit. Resolves to the row's id only once the object
  * is there, so nothing gets to name an upload that never arrived.
+ *
+ * Once per file: the timeline sends a picture as soon as it is loaded, so it
+ * stays with the sequence whatever happens next, and Transcribir pressed
+ * meanwhile waits on that same upload instead of sending the file again. One
+ * that failed is forgotten, for the next try to start over.
  */
-export async function uploadMedia(
+const uploads = new WeakMap<Blob, Promise<string>>()
+
+export function uploadMedia(
+  blob: Blob,
+  filename: string,
+  contentType: string,
+  meta: Pick<Playback, 'durationSeconds' | 'peaks'>,
+): Promise<string> {
+  let going = uploads.get(blob)
+  if (!going) {
+    going = sendMedia(blob, filename, contentType, meta)
+    uploads.set(blob, going)
+    going.catch(() => uploads.delete(blob))
+  }
+  return going
+}
+
+async function sendMedia(
   blob: Blob,
   filename: string,
   contentType: string,

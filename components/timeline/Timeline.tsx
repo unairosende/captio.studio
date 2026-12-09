@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom'
 import { PanelBottomIcon } from '@/components/editor/icons'
 import { uploadMedia } from '@/components/editor/useJobs'
 import Caption from '@/components/video/Caption'
+import { api } from '@/lib/api'
 import { decodeAudio, mediaType } from '@/lib/audio/decode'
 import { packPeaks, peakBetween } from '@/lib/audio/peaks'
 import { DEFAULT_FPS, cueAt, srtToSec } from '@/lib/subtitles'
@@ -267,14 +268,14 @@ export default function Timeline({ screen }: { screen: HTMLElement | null }) {
   const [keeping, setKeeping] = useState<Keeping | null>(null)
 
   /**
-   * A file loaded over cues that exist is a new picture for them — a new cut,
-   * a better proxy — so it goes up and stays with the sequence: the next save
-   * attaches it, and the sequence plays it from then on. Loaded into an empty
-   * one it waits, because Transcribir sends it, and sending it here as well
-   * would upload a feature twice.
+   * Every file loaded goes up and stays with the sequence: the next save
+   * attaches it, and the sequence plays it from then on — after a reload, on
+   * another computer, in the client's review. Waiting for Transcribir to send
+   * it lost the picture whenever the cues came from somewhere else (an SRT, a
+   * paste) and the tab was closed. Transcribir pressed meanwhile waits on this
+   * same upload (uploadMedia sends a file once).
    */
   async function keep(file: File, loaded: Playback) {
-    if (!useSubtitleStore.getState().subtitles.length) return
     if (file.size > MAX_UPLOAD_BYTES) {
       return setKeeping({ file, text: 'Pasa de 1 GB: se ve aquí, pero no se guarda con la secuencia', failed: true })
     }
@@ -294,6 +295,14 @@ export default function Timeline({ screen }: { screen: HTMLElement | null }) {
   const kept = keeping && keeping.file === playback?.file ? keeping : null
   return <Track key={playback?.url ?? ''} playback={playback} screen={screen} keeping={kept} onLoad={keep} />
 }
+
+/**
+ * When a playback URL was last signed again. The URL lasts a working day
+ * (lib/storage/playback.ts); one that ran out fails on the next seek, and is
+ * signed again rather than leaving the viewer dark until a reload. At most
+ * once a minute: a file the browser cannot play fails with a fresh URL too.
+ */
+let resignedAt = 0
 
 /** The upload of a substituted picture, while it goes or once it failed — shown only beside that file. */
 interface Keeping {
@@ -944,6 +953,19 @@ function Track({ playback, screen, keeping, onLoad }: {
     }
   }, [changeZoom, currentView, duration])
 
+  /** A picture that stopped playing: its URL may have run out (see resignedAt). */
+  async function recover() {
+    const { sequenceId, playback: now } = useSubtitleStore.getState()
+    if (playback && now === playback && !playback.url.startsWith('blob:') && sequenceId && Date.now() - resignedAt > 60_000) {
+      resignedAt = Date.now()
+      const r = await api<{ playback?: Playback | null }>(`/api/sequences/${sequenceId}`)
+      const fresh = r.ok ? r.json.playback : null
+      // Still the same material on screen: another sequence may have opened meanwhile.
+      if (fresh && fresh.url !== playback.url && useSubtitleStore.getState().playback === playback) return setPlayback(fresh)
+    }
+    setFailed(true)
+  }
+
   /**
    * A file from disk, for a sequence whose upload is elsewhere or nowhere.
    *
@@ -1012,7 +1034,7 @@ function Track({ playback, screen, keeping, onLoad }: {
           onLoadedMetadata={e => {
             if (Number.isFinite(e.currentTarget.duration)) setDuration(e.currentTarget.duration)
           }}
-          onError={() => setFailed(true)}
+          onError={() => void recover()}
         />
         <Caption text={active?.text} />
       </div>
@@ -1021,7 +1043,7 @@ function Track({ playback, screen, keeping, onLoad }: {
     <div className={s.idle}>
       <div className="empty">
         <span className="empty-title">Sin vídeo ni audio</span>
-        <p>Carga el de la secuencia: se ve aquí con la cue encima, su onda sale abajo para cuadrar tiempos y se transcribe sin volver a elegirlo.</p>
+        <p>Carga el de la secuencia: se ve aquí con la cue encima, su onda sale abajo para cuadrar tiempos y se queda guardado con ella.</p>
         <button className="btn btn-primary" aria-busy={loading || undefined} onClick={() => fileRef.current?.click()}>Cargar vídeo o audio</button>
       </div>
     </div>
