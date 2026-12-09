@@ -37,6 +37,19 @@ export function isFrameioUrl(raw: string): boolean {
   }
 }
 
+/**
+ * A link pasted into the viewer, as an import: Frame.io's own download link, or
+ * the one the portal hands over. Null when it is not Frame.io's. The name is the
+ * file's, when the link's path ends in one.
+ */
+export function linkedImport(raw: string): PortalImport | null {
+  const url = raw.trim()
+  if (!isFrameioUrl(url)) return null
+  let name = ''
+  try { name = decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '') } catch { /* a malformed escape: no name */ }
+  return { url, name: /\.[a-z0-9]{2,4}$/i.test(name) ? name.slice(0, MAX_NAME) : 'Vídeo de Frame.io' }
+}
+
 /** What an /importar address carries, or null when it carries nothing that may be fetched. */
 export function readImportHash(hash: string): PortalImport | null {
   const p = new URLSearchParams(hash.replace(/^#/, ''))
@@ -105,13 +118,25 @@ export async function fetchImport(
   onProgress: (percent: number | null) => void,
   signal?: AbortSignal,
 ): Promise<File> {
-  const res = await fetch(item.url, { signal })
+  let res: Response
+  try {
+    res = await fetch(item.url, { signal })
+  } catch (err) {
+    if (signal?.aborted) throw err
+    // A page of Frame.io's (a share or review link) does not let another site read it: only the file does.
+    throw new Error('Frame.io no deja descargar ese enlace desde aquí: usa «Subtitular en captio» en el portal o el enlace de descarga del archivo.')
+  }
   // Signed links that have run out answer 403; a deleted file 404.
   if (res.status === 403 || res.status === 404 || res.status === 410) {
     throw new Error('El enlace ha caducado: vuelve a abrir el vídeo desde el portal.')
   }
   if (!res.ok || !res.body) throw new Error(`Frame.io no ha dado el vídeo (${res.status}).`)
   if (!isFrameioUrl(res.url)) throw new Error('El enlace no lleva a Frame.io: no lo descargo.')
+  // A share or review link answers with Frame.io's page, not the file.
+  if (/^text\//.test(res.headers.get('content-type') ?? '')) {
+    await res.body.cancel()
+    throw new Error('Ese enlace abre la página de Frame.io, no el archivo: usa «Subtitular en captio» en el portal o el enlace de descarga.')
+  }
 
   const total = Number(res.headers.get('content-length')) || 0
   if (total > MAX_UPLOAD_BYTES) {

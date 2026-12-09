@@ -1,6 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
+import { useState, useSyncExternalStore } from 'react'
 
 import { renumberedSince, reopened, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 import type { GlossaryEntry } from '@/lib/ai/prompt'
@@ -9,6 +10,7 @@ import { decodeAudio } from '@/lib/audio/decode'
 import { langLabel, resolveLanguage, shortLang } from '@/lib/lang'
 import { TRANSLATION_BATCH, TRANSLATION_PAUSE_MS } from '@/lib/providers'
 import { loadMedia } from '@/lib/timeline/playhead'
+import { dropImport, fetchImport, parseStoredImport, readStoredImport, subscribeImport, type PortalImport } from '@/lib/portalImport'
 import { MAX_UPLOAD_BYTES } from '@/lib/upload'
 import {
   type ParseHint,
@@ -98,6 +100,40 @@ export function useImport() {
   }
 
   return { fromFile, fromText, any }
+}
+
+/**
+ * A Frame.io video brought into the editor: the one the portal left waiting
+ * in this tab (/importar), or a link pasted here. Downloaded in the browser,
+ * then handed over the way a file chosen from disk is — to `take`, which says
+ * whether it went. The one waiting is offered only to a sequence that is not
+ * already tied to another of the portal's videos.
+ */
+export function usePortalImport(take: (file: File) => boolean) {
+  const waiting = parseStoredImport(useSyncExternalStore(subscribeImport, readStoredImport, () => ''))
+  const tied = useSubtitleStore(s => s.settings.portal?.file)
+  const offer = waiting && (!tied || !waiting.video || waiting.video.file === tied) ? waiting : null
+  /** Undefined while idle; null while the size is unknown. */
+  const [progress, setProgress] = useState<number | null | undefined>(undefined)
+  const [error, setError] = useState<string | null>(null)
+
+  async function bring(item: PortalImport) {
+    setError(null)
+    setProgress(null)
+    try {
+      const file = await fetchImport(item, setProgress)
+      if (item === offer) dropImport()
+      if (!take(file)) throw new Error('El archivo de Frame.io no es un vídeo ni un audio.')
+      // Remembered with the sequence: what «Enviar al portal» sends back to.
+      if (item.video) useSubtitleStore.getState().setSettings({ portal: item.video })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se ha podido descargar el vídeo.')
+    } finally {
+      setProgress(undefined)
+    }
+  }
+
+  return { offer, progress, busy: progress !== undefined, error, setError, bring }
 }
 
 const TEXT_FILE = /\.(srt|vtt|txt|csv)$/i

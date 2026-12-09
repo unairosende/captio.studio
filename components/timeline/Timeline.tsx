@@ -13,7 +13,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import { PanelBottomIcon } from '@/components/editor/icons'
-import { uploadMedia } from '@/components/editor/useJobs'
+import { uploadMedia, usePortalImport } from '@/components/editor/useJobs'
 import Caption from '@/components/video/Caption'
 import { api } from '@/lib/api'
 import { decodeAudio, mediaType } from '@/lib/audio/decode'
@@ -29,6 +29,7 @@ import {
   speedLabel,
 } from '@/lib/timeline/transport'
 import { anchoredStart, clampZoom, scrollToShow, visibleWindow, wheelZoom } from '@/lib/timeline/view'
+import { linkedImport } from '@/lib/portalImport'
 import { MAX_UPLOAD_BYTES } from '@/lib/upload'
 import { qualityOf, useSubtitleStore } from '@/store/useSubtitleStore'
 import type { Playback } from '@/types/media'
@@ -966,6 +967,15 @@ function Track({ playback, screen, keeping, onLoad }: {
     setFailed(true)
   }
 
+  // The way in from Frame.io: the video the portal left in this tab, or a pasted link.
+  const frameio = usePortalImport(file => { void load(file); return true })
+  const [link, setLink] = useState<string | null>(null)
+  const bringLink = () => {
+    const item = linkedImport(link ?? '')
+    if (!item) return frameio.setError('Pega un enlace de Frame.io: empieza por https:// y es de frame.io.')
+    void frameio.bring(item)
+  }
+
   /**
    * A file from disk, for a sequence whose upload is elsewhere or nowhere.
    *
@@ -1044,7 +1054,23 @@ function Track({ playback, screen, keeping, onLoad }: {
       <div className="empty">
         <span className="empty-title">Sin vídeo ni audio</span>
         <p>Carga el de la secuencia: se ve aquí con la cue encima, su onda sale abajo para cuadrar tiempos y se queda guardado con ella.</p>
-        <button className="btn btn-primary" aria-busy={loading || undefined} onClick={() => fileRef.current?.click()}>Cargar vídeo o audio</button>
+        {frameio.offer && (
+          <button className="btn btn-primary" aria-busy={frameio.busy || undefined} disabled={frameio.busy}
+            onClick={() => void frameio.bring(frameio.offer!)}>Importar de Frame.io · {frameio.offer.name}</button>
+        )}
+        <div className={s.idleActions}>
+          <button className={frameio.offer ? 'btn' : 'btn btn-primary'} aria-busy={loading || undefined} onClick={() => fileRef.current?.click()}>Cargar vídeo o audio</button>
+          <button className="btn" aria-expanded={link !== null} disabled={frameio.busy} onClick={() => { frameio.setError(null); setLink(l => (l === null ? '' : null)) }}>Enlazar de Frame.io</button>
+        </div>
+        {link !== null && (
+          <form className={s.idleLink} onSubmit={e => { e.preventDefault(); bringLink() }}>
+            <input className="field" value={link} autoFocus placeholder="https://…frame.io/…" aria-label="Enlace del vídeo en Frame.io"
+              aria-invalid={frameio.error ? true : undefined} onChange={e => { setLink(e.target.value); frameio.setError(null) }} />
+            <button type="submit" className="btn" disabled={!link.trim() || frameio.busy} aria-busy={frameio.busy || undefined}>Traer</button>
+          </form>
+        )}
+        {frameio.busy && <p role="status">{frameio.progress === null ? 'Descargando de Frame.io…' : `Descargando de Frame.io… ${frameio.progress} %`}</p>}
+        {frameio.error && <p className="err" role="alert">{frameio.error}</p>}
       </div>
     </div>
   )

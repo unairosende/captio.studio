@@ -1,12 +1,11 @@
 'use client'
 
-import { useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
+import { useRef, useState, type DragEvent } from 'react'
 
-import { dropImport, fetchImport, parseStoredImport, readStoredImport, subscribeImport } from '@/lib/portalImport'
-import { useSubtitleStore } from '@/store/useSubtitleStore'
+import { dropImport } from '@/lib/portalImport'
 
 import s from './editor.module.css'
-import { ANY_FILE, NO_CUES_PASTED, useImport } from './useJobs'
+import { ANY_FILE, NO_CUES_PASTED, useImport, usePortalImport } from './useJobs'
 
 /**
  * What an empty sequence shows where the cues will be: the way in.
@@ -35,25 +34,8 @@ export default function Intake({ onMore }: {
   }
 
   // A video sent from a Frame.io portal through /importar, waiting in this tab.
-  const portal = parseStoredImport(useSyncExternalStore(subscribeImport, readStoredImport, () => ''))
-  const [progress, setProgress] = useState<number | null | undefined>(undefined)
-  const busy = progress !== undefined
-
-  const bring = async () => {
-    if (!portal) return
-    setError(null)
-    setProgress(null)
-    try {
-      const file = await fetchImport(portal, setProgress)
-      dropImport()
-      // Remembered with the sequence: what «Enviar al portal» sends back to.
-      if (take(file) && portal.video) useSubtitleStore.getState().setSettings({ portal: portal.video })
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se ha podido descargar el vídeo.')
-    } finally {
-      setProgress(undefined)
-    }
-  }
+  const frameio = usePortalImport(take)
+  const { offer: portal, progress, busy } = frameio
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
     setOver(false)
@@ -75,8 +57,8 @@ export default function Intake({ onMore }: {
               <span className="caps">Vídeo de Frame.io</span>
               <div className={s.file}>{portal.name}</div>
               <div className={`${s.chips} ${s.follows}`}>
-                <button className="btn btn-primary" aria-busy={busy || undefined} onClick={() => void bring()}>Importar</button>
-                <button className="btn btn-quiet" disabled={busy} onClick={() => { setError(null); dropImport() }}>Descartar</button>
+                <button className="btn btn-primary" aria-busy={busy || undefined} onClick={() => void frameio.bring(portal)}>Importar</button>
+                <button className="btn btn-quiet" disabled={busy} onClick={() => { frameio.setError(null); dropImport() }}>Descartar</button>
               </div>
               {busy && <div className={`${s.hint} ${s.follows}`}>{progress === null ? 'Descargando de Frame.io…' : `Descargando de Frame.io… ${progress} %`}</div>}
             </div>
@@ -87,7 +69,7 @@ export default function Intake({ onMore }: {
             <span>Suelta aquí un archivo o elígelo</span>
             <small>Vídeo · audio · SRT · VTT · TXT · CSV</small>
           </button>
-          {error && <div className={s.jobMsg} data-tone="danger" role="alert">{error}</div>}
+          {(error ?? frameio.error) && <div className={s.jobMsg} data-tone="danger" role="alert">{error ?? frameio.error}</div>}
           <div className={s.hint}>El vídeo o el audio se ve en el visor y se transcribe; los subtítulos y el texto entran como cues.</div>
           <div>
             <label className="caps" htmlFor="intakePaste">O pega el texto</label>

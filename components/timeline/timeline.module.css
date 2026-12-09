@@ -27,3 +27,7 @@
 .screen video { aspect-ratio: 16 / 9; }
 
 .idle { padding: var(--sp-6) var(--sp-4); }
+.idleActions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+.idleLink { display: flex; gap: var(--sp-2); width: 100%; max-width: 40ch; }
+.idleLink .field { flex: 1; min-width: 0; }
+.idleLink .btn { margin-top: 0; }
