@@ -1,6 +1,6 @@
-import { reflowText } from './layout.ts'
+import { WEAK_LINE_END, reflowText } from './layout.ts'
 import { looksLikeTimecode, secToSrt, tcToMs } from './timecode.ts'
-import { DEFAULT_QC, type QcConfig, type Subtitle } from './types.ts'
+import { DEFAULT_FPS, DEFAULT_QC, type QcConfig, type Subtitle } from './types.ts'
 
 /**
  * Cues built from word timings.
@@ -24,7 +24,11 @@ import { DEFAULT_QC, type QcConfig, type Subtitle } from './types.ts'
  *     wherever the words run out, so the cut moves back to where the last
  *     sentence or clause ended: a cue that stops on "who are what" leaves the
  *     next one to open on "matters", and a translator handed that fragment
- *     cannot finish the sentence either.
+ *     cannot finish the sentence either. With no clause to go back to, the
+ *     cut still does not stop on "de" or "the".
+ *
+ * Then the timing (see `settle`): the words say when speech ends, not when a
+ * reader has finished.
  */
 
 export interface TimedWord {
@@ -51,24 +55,41 @@ const SENTENCE_END = /[.!?…]["'»”’)\]]?$/
 /** Where a clause ends inside a sentence: the places a speaker would breathe. */
 const CLAUSE_END = /[,;:—–]["'»”’)\]]?$/
 
+/**
+ * Where a cut may land, best first: after a finished sentence, after a clause,
+ * or at least not after a word that belongs with the next one.
+ */
+const CUT_AFTER: ((word: string) => boolean)[] = [
+  w => SENTENCE_END.test(w),
+  w => CLAUSE_END.test(w),
+  w => !WEAK_LINE_END.test(w),
+]
+
 /** Characters a run of words takes on screen, one space between each. */
 const charsOf = (words: TimedWord[]) => words.reduce((n, w, i) => n + (i ? 1 : 0) + w.text.length, 0)
 
 /**
  * How many words of `group` to keep when a ceiling stops it before `next`:
- * up to its last finished sentence, else its last clause, else all of them.
+ * up to its last finished sentence, else its last clause, else its last word
+ * that is not a "de" or a "the", else all of them.
  *
  * Moving back never costs a ceiling: the words moved forward have to fit with
- * `next` in both length and duration. Nor does it leave a scrap — what stays
+ * `next` in both layout and duration. Nor does it leave a scrap — what stays
  * fills at least a third of the budget, or the cut stays where it fell.
  */
-function cutBack(group: TimedWord[], next: TimedWord, budget: number, maxDur: number): number {
-  for (const end of [SENTENCE_END, CLAUSE_END]) {
+function cutBack(
+  group: TimedWord[],
+  next: TimedWord,
+  budget: number,
+  maxDur: number,
+  fits: (words: TimedWord[]) => boolean,
+): number {
+  for (const endsWell of CUT_AFTER) {
     for (let keep = group.length; keep > 0; keep--) {
       const moved = group.slice(keep)
       if (charsOf(group.slice(0, keep)) < budget / 3) break
-      if (moved.length > 0 && (charsOf(moved) + 1 + next.text.length > budget || next.end - moved[0].start > maxDur)) break
-      if (end.test(group[keep - 1].text)) return keep
+      if (moved.length > 0 && (!fits([...moved, next]) || next.end - moved[0].start > maxDur)) break
+      if (endsWell(group[keep - 1].text)) return keep
     }
   }
   return group.length
@@ -90,7 +111,13 @@ export function cuesFromWords(
 
   // Two lines is what a viewer can read. The config may allow more for
   // vertical formats, so the budget follows it rather than assuming.
-  const budget = cfg.maxChars * Math.min(2, cfg.maxLines)
+  const lines = Math.min(2, cfg.maxLines)
+  const budget = cfg.maxChars * lines
+  // The lines, not only the total: 80 characters fit 84, but not as two lines
+  // of 42 when the only break leaves "veinticuatro años vi una filosofía de trabajo".
+  const fits = (run: TimedWord[]) =>
+    charsOf(run) <= budget &&
+    reflowText(run.map(w => w.text).join(' '), cfg.maxChars, lines).split('\n').every(l => l.length <= cfg.maxChars)
 
   const groups: TimedWord[][] = []
   let current: TimedWord[] = []
@@ -102,7 +129,7 @@ export function cuesFromWords(
 
     // Guarded on `current.length` so a single word longer than the budget
     // still lands somewhere: opening a fresh group for it would never end.
-    const wouldOverflow = current.length > 0 && length + 1 + text.length > budget
+    const wouldOverflow = current.length > 0 && !fits([...current, { ...word, text }])
     const speakerChanged =
       previous != null && (word.speakerId ?? null) !== (previous.speakerId ?? null)
     const longPause = previous != null && word.start - previous.end >= PAUSE_SECONDS
@@ -115,7 +142,7 @@ export function cuesFromWords(
       // should, and words carried past a change of speaker would change voice.
       const keep = speakerChanged || longPause || afterSentence
         ? current.length
-        : cutBack(current, { ...word, text }, budget, cfg.maxDur)
+        : cutBack(current, { ...word, text }, budget, cfg.maxDur, fits)
       groups.push(current.slice(0, keep))
       current = current.slice(keep)
       length = charsOf(current)
@@ -144,25 +171,42 @@ export function cuesFromWords(
     text: reflowText(label(group, i) + group.map(w => w.text).join(' '), cfg.maxChars, cfg.maxLines),
   }))
 
-  return holdShortCues(cues, cfg, fps)
+  return settle(cues, cfg, fps)
 }
 
-/**
- * Give a cue that would flash past a little longer on screen.
- *
- * Never at the expense of the next one: pushing an end past the following start
- * produces overlapping cues, which players either stack or drop. A cue with no
- * room to grow stays short, and the quality checks will say so.
- */
-function holdShortCues(cues: Subtitle[], cfg: QcConfig, fps?: number): Subtitle[] {
-  return cues.map((cue, i) => {
-    const startSec = toSeconds(cue.start)
-    const endSec = toSeconds(cue.end)
-    if (endSec - startSec >= cfg.minDur) return cue
+/** A gap shorter than this is closed down to the minimum: a blink between two cues reads as a flicker. */
+const CHAIN_SECONDS = 0.5
 
-    const nextStart = cues[i + 1] ? toSeconds(cues[i + 1].start) : Infinity
-    const wanted = Math.min(startSec + cfg.minDur, nextStart)
-    return wanted > endSec ? { ...cue, end: secToSrt(wanted, fps) } : cue
+/**
+ * When each cue leaves the screen.
+ *
+ * A cue that goes with its last word is read at the speaker's pace, and fast
+ * speech runs over the limit. So it stays into the silence after it until it
+ * can be read at `cpsWarn`, and never less than `minDur`; a gap to the next cue
+ * shorter than CHAIN_SECONDS is closed to `minGap`, as the style guides do.
+ *
+ * Never past the next cue's start less `minGap` — overlapping cues get stacked
+ * or dropped by players — and never past `maxDur`. A cue with no room to grow
+ * stays short, and the quality checks will say so.
+ *
+ * The last cue is only held to `minDur`: the material is billed by its span,
+ * and seconds after the last word would be charged again at translation.
+ */
+function settle(cues: Subtitle[], cfg: QcConfig, fps = DEFAULT_FPS): Subtitle[] {
+  return cues.map((cue, i) => {
+    const start = toSeconds(cue.start)
+    const spoken = toSeconds(cue.end)
+    const next = cues[i + 1] ? toSeconds(cues[i + 1].start) : null
+    let end = Math.max(spoken, start + cfg.minDur)
+    if (next !== null) {
+      const reading = cue.text.replace(/\n/g, ' ').length / cfg.cpsWarn
+      // On a whole frame, rounded down, so rounding never eats into the gap.
+      const limit = Math.floor((next - cfg.minGap) * fps + 1e-6) / fps
+      end = next - spoken < CHAIN_SECONDS ? limit : Math.max(end, start + reading)
+      end = Math.min(end, limit, Math.max(start + cfg.maxDur, spoken))
+      if (end <= start) return cue
+    }
+    return end === spoken ? cue : { ...cue, end: secToSrt(end, fps) }
   })
 }
 

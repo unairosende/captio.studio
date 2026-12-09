@@ -173,6 +173,50 @@ describe('cues from word timings', () => {
     )
   })
 
+  it('closes a gap too short to read as a pause, down to the minimum', () => {
+    const cues = cuesFromWords([...speak('Hola, ¿qué tal?', 0, 'a'), ...speak('Bien, gracias.', 1.2, 'b')])
+
+    assert.equal(cues.length, 2)
+    const gap = seconds(cues[1].start) - seconds(cues[0].end)
+    assert.ok(gap >= DEFAULT_QC.minGap - 1e-9 && gap < 0.13, `hueco de ${gap}`)
+  })
+
+  it('stays on screen into the silence until it can be read', () => {
+    // Forty-odd characters said in 1.2 s, then nothing for three seconds.
+    const fast = 'Lo hacemos todo a mano desde siempre aquí.'.split(' ').map((text, i) => ({ text, start: i * 0.15, end: i * 0.15 + 0.15 }))
+    const cues = cuesFromWords([...fast, ...speak('Sí.', 4.5)])
+
+    const on = seconds(cues[0].end) - seconds(cues[0].start)
+    assert.ok(on >= cues[0].text.length / DEFAULT_QC.cpsWarn - 0.05, `${on} s para ${cues[0].text.length} caracteres`)
+    assert.ok(seconds(cues[0].end) <= 4.5 - DEFAULT_QC.minGap)
+  })
+
+  it('holds the last cue no longer than its words, which would be billed again', () => {
+    const fast = 'Lo hacemos todo a mano desde siempre aquí.'.split(' ').map((text, i) => ({ text, start: i * 0.15, end: i * 0.15 + 0.15 }))
+    const cues = cuesFromWords(fast)
+
+    assert.equal(seconds(cues[0].end), 1.2)
+  })
+
+  it('does not stop a cut forced by length on "de"', () => {
+    // Eighty characters and then "de", with no clause to go back to.
+    const words = speak(`${'palabra '.repeat(10).trim()} de la bodega de mi familia`, 0)
+    const cues = cuesFromWords(words)
+
+    for (const cue of cues.slice(0, -1)) {
+      assert.doesNotMatch(cue.text, /\s(de|la|mi)$/, cue.text)
+    }
+  })
+
+  it('keeps every line within the limit, not only the total', () => {
+    // 80 characters fit a budget of 84, but not as two lines of 42.
+    const cues = cuesFromWords(speak('Cuando empecé a trabajar aquí hace veinticuatro años vi una filosofía de trabajo', 0))
+
+    for (const cue of cues) {
+      for (const line of cue.text.split('\n')) assert.ok(line.length <= DEFAULT_QC.maxChars, line)
+    }
+  })
+
   it('numbers cues from one, in order', () => {
     const words = [...speak('one two', 0), ...speak('three four', 5), ...speak('five six', 10)]
 

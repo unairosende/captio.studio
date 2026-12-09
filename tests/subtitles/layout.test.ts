@@ -52,6 +52,11 @@ describe('reflowText', () => {
     assert.equal(out.split('\n')[0], 'Espera un momento,')
   })
 
+  it('does not end the top line on an article or a preposition', () => {
+    assert.equal(reflowText('La vendimia empieza a mediados de septiembre', 28), 'La vendimia empieza\na mediados de septiembre')
+    assert.equal(reflowText('We keep the wine in the cellar of the old house', 32), 'We keep the wine\nin the cellar of the old house')
+  })
+
   it('prefers breaking before a conjunction', () => {
     // Both candidate breaks fit at this limit, so the conjunction bonus decides.
     const out = reflowText('Llegamos al puerto pero el barco había zarpado', 32)

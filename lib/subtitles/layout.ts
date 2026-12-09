@@ -24,12 +24,24 @@ const NATURAL_BREAK_BEFORE =
   /^(and|but|or|so|yet|nor|for|because|although|while|when|where|which|that|who|however|therefore|thus|then|after|before|since|though|if|as|once|until|unless|whether|whereas|y|e|o|u|ni|pero|sino|porque|pues|aunque|mientras|cuando|donde|que|quien|quienes|si|como|para|ya|entonces|después|antes|desde|hasta|además)$/i
 
 /**
+ * Words a line should not end on: an article, a preposition, a possessive or
+ * a conjunction belongs with what follows it, and a line that stops on "de"
+ * or "the" leaves the reader holding it. English and Spanish, like the list
+ * above; a word with punctuation after it has closed its clause and is fine.
+ */
+export const WEAK_LINE_END =
+  /^(a|an|the|of|to|in|on|at|by|for|with|from|into|my|your|his|her|its|our|their|and|or|but|nor|el|la|los|las|un|una|unos|unas|al|del|de|en|con|por|para|sin|sobre|entre|hacia|mi|mis|tu|tus|su|sus|nuestro|nuestra|nuestros|nuestras|y|e|o|u|ni|que)$/i
+
+/** What ending the top line on a weak word costs, in characters of imbalance. */
+const WEAK_END_COST = 15
+
+/**
  * Reflow text onto at most two lines of `limit` characters.
  *
  * Two passes. The first only considers breaks that leave the top line no longer
  * than the bottom one — the convention, because a short line over a long one
  * reads as a lead-in rather than a leftover — and rewards breaking after
- * punctuation or before a conjunction. The second pass drops that preference
+ * punctuation or before a conjunction, and not after a weak word. The second pass drops that preference
  * and simply balances, for text where no such break exists.
  *
  * TWO LINES IS A CEILING, NOT A GUARANTEE OF FIT. Text that cannot fit two
@@ -63,6 +75,7 @@ export function reflowText(text: string, limit: number, lines = 2): string {
     let score = -(l2.length - l1.length)
     if (PUNCT_AFTER_WORD.test(words[i - 1])) score += 12
     if (NATURAL_BREAK_BEFORE.test(words[i])) score += 8
+    if (WEAK_LINE_END.test(words[i - 1])) score -= WEAK_END_COST
     if (score > bestScore) {
       bestScore = score
       bestSplit = i
@@ -75,7 +88,7 @@ export function reflowText(text: string, limit: number, lines = 2): string {
       const l1 = words.slice(0, i).join(' ')
       const l2 = words.slice(i).join(' ')
       if (l1.length > limit || l2.length > limit) continue
-      const score = Math.abs(l1.length - l2.length)
+      const score = Math.abs(l1.length - l2.length) + (WEAK_LINE_END.test(words[i - 1]) ? WEAK_END_COST : 0)
       if (score < closest) {
         closest = score
         bestSplit = i
