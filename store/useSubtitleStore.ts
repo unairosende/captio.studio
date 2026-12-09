@@ -12,7 +12,7 @@ import type { AnchorEdit, AnchorOp, CueAuthor, ProjectComment, Proposal } from '
 import type { Playback } from '../types/media.ts'
 import { deleteAnchors, splitAnchors } from '../types/comment.ts'
 import { canAdminSequence } from '../lib/sequence-admin.ts'
-import { DEFAULT_SETTINGS, deleteCue, keyBeforeEdit, mergeGlossaries, qcFor, qcTrack, sameWords, sourceKey, splitCue, type SequenceSettings } from '../lib/subtitles/index.ts'
+import { DEFAULT_SETTINGS, applyTextEdits, deleteCue, keyBeforeEdit, mergeGlossaries, qcFor, qcTrack, sameWords, sourceKey, splitCue, trackIn, type SequenceSettings, type TextEdit } from '../lib/subtitles/index.ts'
 
 /**
  * Deep enough to cover a session's worth of second thoughts, shallow enough
@@ -345,6 +345,13 @@ interface AppState {
 
   setComments: (comments: ProjectComment[]) => void
   setProposals: (proposals: Proposal[]) => void
+  /**
+   * What the server did on accepting client proposals, done to the copy here:
+   * the same lines rewritten, the version it made, the proposals marked applied
+   * and, when nothing is waiting to be saved, who wrote each line now. Not a
+   * change to save — the server has it — so `dirty` stays as it was.
+   */
+  adoptFeedback: (version: number, edits: TextEdit[], ids: string[], authors?: CueAuthor[]) => void
 
   loadSubtitles: (subs: Subtitle[]) => void
   clearAll: () => void
@@ -676,6 +683,19 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
 
   setComments: comments => set({ comments }),
   setProposals: proposals => set({ proposals }),
+  adoptFeedback: (version, edits, ids, authors) => set(s => {
+    // A cue deleted here meanwhile has nothing to take the edit.
+    const here = edits.filter(e => (e.lang === 'source' ? s.subtitles : trackIn(s.translations, e.lang))?.some(c => c.index === e.index))
+    const next = applyTextEdits(s.subtitles, s.translations, here)
+    const at = new Date().toISOString()
+    return {
+      subtitles: next.subtitles,
+      translations: next.translations as TranslationStore,
+      sequenceVersion: version,
+      proposals: s.proposals.map(p => (ids.includes(p.id) ? { ...p, applied_at: at } : p)),
+      ...(authors && !s.dirty ? { authors } : {}),
+    }
+  }),
   setMe: me => set({ me }),
   setMembers: members => set({ members }),
   setAdmin: admin => set({ admin }),

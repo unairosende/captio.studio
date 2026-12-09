@@ -1,20 +1,24 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import { useMemo, useState } from 'react'
 
 import CommentThread from '@/components/comments/CommentThread'
 import { shortLang } from '@/lib/lang'
-import { applyFix, qcFor, qcTrack, srtToSec, wordDiff } from '@/lib/subtitles'
+import { applyFix, qcFor, qcTrack, srtToSec, trackIn, wordDiff } from '@/lib/subtitles'
 import { seekTo } from '@/lib/timeline/playhead'
 import { send } from '@/lib/api'
 import { onlyTheAdmin } from '@/lib/sequence-admin'
 import { canAdmin, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
+import type { Proposal } from '@/types/comment'
+
 import type { Filter } from './CueTable'
 import SequenceFields, { GlossaryFields, type Changed } from './SequenceFields'
 import { SECTIONS, Sidebar, type Pane } from './Steps'
-import { useTranscribe, useTranslate } from './useJobs'
+import { useFeedback, useTranscribe, useTranslate } from './useJobs'
+import { saveBeforeJob } from './useSave'
 import { usePasses } from './usePasses'
 
 interface Props {
@@ -91,17 +95,24 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
 
   const onCue = cue ? comments.filter(c => c.cue_index === cue.index) : []
   const proposedOnCue = cue ? proposals.filter(p => p.cue_index === cue.index) : []
+  // The client's corrections still waiting, in cue order: accepted or turned down right here.
+  const pending = useMemo(() => proposals.filter(p => !p.applied_at).sort((a, b) => a.cue_index - b.cue_index), [proposals])
+  const feedback = useFeedback()
+  const settleRefusal = mayAdmin ? undefined : onlyTheAdmin(admin.name, 'aplicar o descartar el feedback del cliente')
+  const router = useRouter()
+  const nowOf = (p: Proposal) => (p.lang === 'source' ? subtitles : trackIn(translations, p.lang))?.find(c => c.index === p.cue_index)?.text
   const openOnCue = onCue.filter(c => !c.resolved).length + proposedOnCue.filter(p => !p.applied_at).length
   const langOf = (lang: string) => (lang === 'source' ? 'original' : shortLang(lang))
   const flat = (text: string) => text.replace(/\n/g, ' ')
-  // One line per comment and per client's proposal, in cue order — within a
-  // cue as they were written — what is still open, then what is settled.
+  // One line per comment and per client's proposal taken in, in cue order —
+  // within a cue as they were written — what is still open, then what is
+  // settled. Those waiting have their own list, with what settles them.
   const lines = [
     ...comments.map(c => ({
       key: c.id, cue: c.cue_index, open: !c.resolved, what: c.body,
       who: <><strong>{c.author_name ?? 'Alguien'}</strong>{c.guest_id ? ' · cliente' : ''}{c.lang ? ` · ${shortLang(c.lang)}` : ''}</>,
     })),
-    ...proposals.map(p => ({
+    ...proposals.filter(p => p.applied_at).map(p => ({
       key: p.id, cue: p.cue_index, open: !p.applied_at, what: `${flat(p.base_text)} → ${flat(p.text)}`,
       who: <><strong>{p.author_name}</strong> · {p.applied_at ? 'aplicada' : 'propone'} · {langOf(p.lang)}</>,
     })),
@@ -152,6 +163,12 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
     const at = subtitles.find(c => c.index === index)
     if (at) seekTo(srtToSec(at.start))
   }
+  const proposal = (p: Proposal, list: boolean) => (
+    <ProposalCard key={p.id} p={p} now={nowOf(p)} where={list ? () => visit(p.cue_index) : undefined}
+      lang={langOf(p.lang)} current={list && selected === p.cue_index}
+      busy={feedback.busy} refusal={settleRefusal}
+      onAccept={() => void feedback.accept([p.id])} onDiscard={() => void feedback.discard(p.id)} />
+  )
   const mention = (l: (typeof lines)[number]) => (
     <button key={l.key} className={s.note} aria-current={selected === l.cue} onClick={() => visit(l.cue)}>
       <b data-level="comment">#{l.cue}</b>
@@ -378,17 +395,26 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
           </div>
         ) : (
           <>
+            {pending.length > 0 && (
+              <div className={s.section}>
+                <span className="caps"><span>Feedback del cliente</span><span>{pending.length}</span></span>
+                <div className={s.proposals}>{pending.map(p => proposal(p, true))}</div>
+                <div className={s.chips}>
+                  <button className="btn btn-primary" data-cmd="Aplicar todo el feedback del cliente"
+                    aria-busy={feedback.busy === 'all' || undefined} disabled={!!feedback.busy || !!settleRefusal} title={settleRefusal}
+                    onClick={() => void feedback.accept(pending.map(p => p.id))}>
+                    Aplicar todo · {pending.length}
+                  </button>
+                  <button className="btn btn-quiet" onClick={() => void saveBeforeJob().then(() => router.push(`/review/${sequenceId}`))}>Hoja de revisión</button>
+                </div>
+                {feedback.error && <div className={s.jobMsg} data-tone="danger" role="alert">{feedback.error}</div>}
+                <div className={s.hint}>Lo aceptado se guarda como una versión numerada: se vuelve atrás desde Versiones, en la hoja de revisión.</div>
+              </div>
+            )}
             {cue ? (
               <div className={s.section}>
                 <span className="caps"><span>Cue {cue.index}</span><span>{openOnCue ? `${openOnCue} ${openOnCue === 1 ? 'abierto' : 'abiertos'}` : onCue.length + proposedOnCue.length ? 'todo resuelto' : 'sin comentarios'}</span></span>
-                {/* The client's corrections, read only: they are applied or discarded in the review view. */}
-                {proposedOnCue.map(p => (
-                  <div key={p.id} className={s.diff}>
-                    <div className={s.hint}><strong>{p.author_name}</strong> · {p.applied_at ? 'aplicada' : 'propone'} · {langOf(p.lang)}</div>
-                    <span className={s.del}>{p.base_text}</span> → <span className={s.ins}>{p.text}</span>
-                  </div>
-                ))}
-                {proposedOnCue.some(p => !p.applied_at) && <div className={s.hint}>Se aplica o se descarta en «Feedback del cliente», arriba.</div>}
+                {proposedOnCue.map(p => proposal(p, false))}
                 <CommentThread
                   key={cue.index}
                   sequenceId={sequenceId}
@@ -422,5 +448,50 @@ export default function Panel({ userId, open, onOpen, filter, onFilter }: Props)
 
       {hidden}
     </Sidebar>
+  )
+}
+
+/**
+ * One of a client's corrections: what the line says now against what they
+ * propose, and — while it waits — accepting or turning it down. In the list it
+ * also says which cue, and goes there.
+ */
+function ProposalCard({ p, now, lang, where, current, busy, refusal, onAccept, onDiscard }: {
+  p: Proposal
+  /** What the line says here now; undefined when the cue is gone. */
+  now: string | undefined
+  lang: string
+  where?: () => void
+  current?: boolean
+  busy: string | null
+  refusal?: string
+  onAccept: () => void
+  onDiscard: () => void
+}) {
+  const waiting = !p.applied_at
+  return (
+    <div className={s.proposal} aria-current={current || undefined}>
+      <div className={s.hint}>
+        {where && <button type="button" className={s.cueRef} onClick={where}>#{p.cue_index}</button>}
+        <strong>{p.author_name}</strong> · {waiting ? 'propone' : 'aplicada'} · {lang}
+      </div>
+      <div className={s.diff}>
+        {waiting
+          ? wordDiff(now ?? '', p.text).map((op, i) =>
+              op.type === 'eq' ? <span key={i}>{op.val} </span>
+              : op.type === 'ins' ? <ins key={i} className={s.ins}>{op.val} </ins>
+              : <del key={i} className={s.del}>{op.val} </del>)
+          : <><span className={s.del}>{p.base_text}</span> → <span className={s.ins}>{p.text}</span></>}
+      </div>
+      {waiting && (now === undefined
+        ? <div className={s.hint}>Esa línea ya no existe: no se aplicará.</div>
+        : now !== p.base_text && <div className={s.hint}>La línea ha cambiado desde que la propuso: aceptarla sustituye lo que pone ahora.</div>)}
+      {waiting && (
+        <div className={s.chips}>
+          <button className="btn" aria-busy={busy === p.id || undefined} disabled={!!busy || !!refusal} title={refusal} onClick={onAccept}>Aceptar</button>
+          <button className="btn btn-quiet" disabled={!!busy || !!refusal} title={refusal} onClick={onDiscard}>Descartar</button>
+        </div>
+      )}
+    </div>
   )
 }

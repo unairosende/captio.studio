@@ -157,6 +157,31 @@ describe('client feedback against a live database', { skip: !HAS_DB && 'DATABASE
     assert.equal((await listVersions(orgA, sequence.id)).filter(v => v.milestone !== null).length, 3)
   })
 
+  it('keeps proposals accepted one by one in the same numbered version', async () => {
+    const { sequence, ana, leo } = await reviewed(orgA)
+    const mine = await proposeEdits(orgA, sequence.id, ana.id, [{ lang: 'Spanish', index: 1, text: 'UNO' }, { lang: 'Spanish', index: 2, text: 'DOS' }])
+    const his = await proposeEdits(orgA, sequence.id, leo.id, [{ lang: 'source', index: 3, text: 'THREE' }])
+    const [uno, dos] = mine!.filter(p => p.guest_id === ana.id).sort((a, b) => a.cue_index - b.cue_index)
+    const three = his!.find(p => p.guest_id === leo.id)!
+
+    const one = await applyFeedback(orgA, sequence.id, user, [uno.id])
+    assert.deepEqual(one?.edits, [{ lang: 'Spanish', index: 1, text: 'UNO' }])
+    assert.deepEqual(one?.ids, [uno.id])
+    const two = await applyFeedback(orgA, sequence.id, user, [dos.id, three.id])
+    assert.equal(two?.milestone, 2, 'the same round, not a v03')
+    assert.deepEqual(await spanish(orgA, sequence.id), ['UNO', 'DOS', 'tres'])
+
+    const numbered = (await listVersions(orgA, sequence.id)).filter(v => v.milestone !== null)
+    assert.deepEqual(numbered.map(v => v.milestone), [2, 1])
+    assert.match(numbered[0].note ?? '', /^Feedback aplicado · 3 cambios de (Ana, Leo|Leo, Ana)$/)
+    const v02 = await getVersion(orgA, sequence.id, numbered[0].id)
+    assert.equal(readCues(v02?.data).subtitles[2].text, 'THREE', 'v02 holds the whole round')
+
+    // Somebody else accepting is a round of their own.
+    await proposeEdits(orgA, sequence.id, ana.id, [{ lang: 'Spanish', index: 3, text: 'TRES' }])
+    assert.equal((await applyFeedback(orgA, sequence.id, 'user_other'))?.milestone, 3)
+  })
+
   it('moves proposals with their cue, and drops one whose cue is deleted', async () => {
     const { sequence, ana } = await reviewed(orgA)
     await proposeEdits(orgA, sequence.id, ana.id, [{ lang: 'Spanish', index: 2, text: 'DOS' }, { lang: 'Spanish', index: 3, text: 'TRES' }])

@@ -15,7 +15,7 @@ import s from './editor.module.css'
 import { PanelRightIcon } from './icons'
 import Intake from './Intake'
 import RespellOffer from './RespellOffer'
-import { sourceLabel, useRegenerate } from './useJobs'
+import { sourceLabel, useFeedback, useRegenerate } from './useJobs'
 
 /** What the stale corner says on hover. */
 const STALE_TITLE = 'El original cambió después de traducir esta línea. Pulsa para regenerarla'
@@ -27,7 +27,7 @@ const STALE_TITLE = 'El original cambió después de traducir esta línea. Pulsa
 const heardOf = (c: Subtitle): string | undefined =>
   c.heard !== undefined && c.text === c.machine && c.heard !== c.text ? c.heard : undefined
 
-export type Filter = 'warn' | 'error' | 'noted' | 'cleaned' | null
+export type Filter = 'warn' | 'error' | 'noted' | 'cleaned' | 'proposed' | null
 
 interface Props {
   filter: Filter
@@ -138,8 +138,16 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
   const noted = useMemo(() => new Set((notes ?? []).map(n => n.cue)), [notes])
 
   const cleaned = subtitles.filter(c => heardOf(c) !== undefined).length
+  // A client's corrections still waiting, by cell: accepted from the cell's corner.
+  const waiting = useMemo(() => new Map(proposals.filter(p => !p.applied_at).map(p => [`${p.cue_index}:${p.lang}`, p])), [proposals])
+  const waitingCues = useMemo(() => new Set(proposals.filter(p => !p.applied_at).map(p => p.cue_index)), [proposals])
+  const feedback = useFeedback()
+  // The last one settled: the table comes back whole, rather than empty under a filter with no switch left.
+  useEffect(() => { if (filter === 'proposed' && !waitingCues.size) onFilter(null) }, [filter, waitingCues, onFilter])
+  const settleRefusal = mayAdmin ? undefined : onlyTheAdmin(admin.name, 'aplicar el feedback del cliente')
   const shown =
-    filter === 'noted' ? subtitles.filter(c => noted.has(c.index))
+    filter === 'proposed' ? subtitles.filter(c => waitingCues.has(c.index))
+    : filter === 'noted' ? subtitles.filter(c => noted.has(c.index))
     : filter === 'cleaned' ? subtitles.filter(c => heardOf(c) !== undefined)
     : filter ? subtitles.filter(c => quality?.get(c.index)?.status === filter)
     : subtitles
@@ -241,6 +249,17 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
     else updateSubtitle(col, index, text)
   }
   /** A line Claude's pass changed: says what was heard, and puts it back. */
+  function proposalCorner(index: number, col: Col): Corner | undefined {
+    const p = waiting.get(`${index}:${col}`)
+    if (!p) return undefined
+    return {
+      label: '✓ aceptar',
+      title: settleRefusal ?? `${p.author_name} propone: «${p.text.replace(/\n/g, ' ')}». Pulsa para aceptarlo`,
+      disabled: !!feedback.busy || !!settleRefusal,
+      onPress: () => void feedback.accept([p.id]),
+    }
+  }
+
   function heardCorner(c: Subtitle): Corner | undefined {
     const heard = heardOf(c)
     if (heard === undefined) return undefined
@@ -422,6 +441,11 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
           </button>
         )}
         {regenError && <span className={s.jobMsg} data-tone="danger" role="alert">{regenError}</span>}
+        {waiting.size > 0 && (
+          <button className={s.count} data-tone="note" aria-pressed={filter === 'proposed'} title="Lo que el cliente propone cambiar y nadie ha aceptado ni descartado"
+            onClick={() => onFilter(filter === 'proposed' ? null : 'proposed')}>{waiting.size} {waiting.size === 1 ? 'propuesta' : 'propuestas'} del cliente</button>
+        )}
+        {feedback.error && <span className={s.jobMsg} data-tone="danger" role="alert">{feedback.error}</span>}
 
         <div className={s.view}>
           <div className="seg" role="group" aria-label="Vista">
@@ -511,12 +535,12 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
                     qc={compare ? tone(qcByLang.get(col)?.get(c.index)?.status) : undefined}
                     review={reviewOf(col, c.index)}
                     by={byCell.get(`${c.index}:${col}`)}
-                    corner={col === 'source' ? heardCorner(c) : staleBy.get(col)?.has(c.index) ? {
+                    corner={proposalCorner(c.index, col) ?? (col === 'source' ? heardCorner(c) : staleBy.get(col)?.has(c.index) ? {
                       label: '↻ regenerar',
                       title: STALE_TITLE,
                       disabled: translateJob.running,
                       onPress: () => void regenerate([{ lang: col, indexes: [c.index] }]),
-                    } : undefined}
+                    } : undefined)}
                     active={col === activeTab}
                     editing={editing?.index === c.index && editing.col === col ? editing.caret : null}
                     onEdit={caret => startEdit(c.index, col, caret)}

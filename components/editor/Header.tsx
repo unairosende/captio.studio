@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 
 import Dialog from '@/components/Dialog'
-import { api } from '@/lib/api'
 import { signOut as endSession } from '@/lib/auth/client'
 import { initials } from '@/lib/initials'
 import { onlyTheAdmin } from '@/lib/sequence-admin'
@@ -53,6 +52,8 @@ interface Props {
   onPalette: () => void
   onTeam: () => void
   onShortcuts: () => void
+  /** «Feedback del cliente»: the cues the client's proposals touch, and the list that settles them. */
+  onFeedback: () => void
 }
 
 /**
@@ -63,7 +64,7 @@ interface Props {
  * ⌘K opens it from anywhere, and the account menu names it for whoever has
  * not learnt that yet.
  */
-export default function Header({ user, project, onPalette, onTeam, onShortcuts }: Props) {
+export default function Header({ user, project, onPalette, onTeam, onShortcuts, onFeedback }: Props) {
   const router = useRouter()
   const { sequenceName, setSequenceName, subtitles, translations, glossary, mediaId, admin } = useSubtitleStore()
   const mayAdmin = useSubtitleStore(canAdmin)
@@ -160,18 +161,10 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
       ? `guardado ${save.savedAt.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}`
       : 'guardado'
 
-  // What clients proposed through a review link and nobody has applied yet: the
-  // way to it is the review view, where «Aplicar feedback» lives.
-  // Kept with the sequence it was counted for, so switching never shows the last one's.
-  const [counted, setCounted] = useState<{ id: string; n: number } | null>(null)
-  useEffect(() => {
-    const id = save.sequenceId
-    if (!id) return
-    let live = true
-    void api<{ count?: number }>(`/api/sequences/${id}/feedback`).then(r => { if (live && r.ok) setCounted({ id, n: r.json.count ?? 0 }) })
-    return () => { live = false }
-  }, [save.sequenceId])
-  const feedback = counted && counted.id === save.sequenceId ? counted.n : 0
+  // What clients proposed through a review link and nobody has applied yet:
+  // the button takes the editor to it — the cues it touches, and the list in
+  // Comentarios where each is accepted or turned down.
+  const feedback = useSubtitleStore(st => st.proposals.filter(p => !p.applied_at).length)
 
   return (
     <header className={`topbar ${s.head}`} ref={menusRef}>
@@ -222,7 +215,7 @@ export default function Header({ user, project, onPalette, onTeam, onShortcuts }
       </div>
 
       {feedback > 0 && save.sequenceId && (
-        <button className="btn" data-cmd="Ver el feedback del cliente" onClick={() => void leave(`/review/${save.sequenceId}`)}>
+        <button className="btn" data-cmd="Ver el feedback del cliente" onClick={onFeedback}>
           Feedback del cliente · {feedback}
         </button>
       )}

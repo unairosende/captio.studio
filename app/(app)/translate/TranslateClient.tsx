@@ -201,7 +201,8 @@ export default function TranslateClient({ user, members, entitlement, project, s
       {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
       {creating && <NewSequence onClose={() => setCreating(false)} />}
 
-      <Header user={user} project={project} onPalette={() => setPalette(true)} onTeam={() => setTeam(true)} onShortcuts={() => setShortcuts(true)} />
+      <Header user={user} project={project} onPalette={() => setPalette(true)} onTeam={() => setTeam(true)} onShortcuts={() => setShortcuts(true)}
+        onFeedback={() => { setPane('comments'); setFilter('proposed') }} />
 
       {/* In the order they sit, left to right, so Tab walks them as they are seen. */}
       <Steps entitlement={entitlement} open={pane} onOpen={setPane} />

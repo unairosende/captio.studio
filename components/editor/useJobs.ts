@@ -5,7 +5,7 @@ import { useState, useSyncExternalStore } from 'react'
 
 import { renumberedSince, reopened, termsInForce, useSubtitleStore } from '@/store/useSubtitleStore'
 import type { GlossaryEntry } from '@/lib/ai/prompt'
-import { api, must } from '@/lib/api'
+import { api, must, send } from '@/lib/api'
 import { decodeAudio } from '@/lib/audio/decode'
 import { langLabel, resolveLanguage, shortLang } from '@/lib/lang'
 import { TRANSLATION_BATCH, TRANSLATION_PAUSE_MS } from '@/lib/providers'
@@ -34,6 +34,8 @@ import {
   transcriptText,
   type LearnedTerm,
 } from '@/lib/subtitles'
+import type { TextEdit } from '@/lib/subtitles'
+import type { CueAuthor } from '@/types/comment'
 import type { Playback } from '@/types/media'
 import type { Subtitle } from '@/types/subtitle'
 
@@ -140,6 +142,59 @@ const TEXT_FILE = /\.(srt|vtt|txt|csv)$/i
 const MEDIA_FILE = /\.(mp3|wav|m4a|aac|ogg|flac|mp4|m4v|mov|mkv|webm|avi)$/i
 /** What the file chooser offers, for the import that takes either kind. */
 export const ANY_FILE = '.srt,.vtt,.txt,.csv,audio/*,video/*'
+
+/* ── Feedback del cliente ──────────────────────────────────────────────── */
+
+/**
+ * Taking in, or turning down, what a client proposed through a review link,
+ * from the editor. Accepting saves what is on screen first — the server writes
+ * the proposals into the saved sequence — then does to the copy here what it
+ * did there; one press or «Aplicar todo», it is the same call with more ids.
+ * `busy` is the proposal being settled, or 'all'.
+ */
+export function useFeedback() {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  async function accept(ids: string[]) {
+    const id = useSubtitleStore.getState().sequenceId
+    if (!id || !ids.length || busy) return
+    setBusy(ids.length === 1 ? ids[0] : 'all')
+    setError(null)
+    try {
+      if (!(await saveBeforeJob())) throw new Error('No he podido guardar lo que hay en pantalla; guárdalo y vuelve a aceptar.')
+      const r = await send<{ sequence: { version: number }; edits: TextEdit[]; ids: string[]; authors?: CueAuthor[] }>(
+        `/api/sequences/${id}/feedback`, { ids })
+      if (!r.ok) throw new Error(r.error)
+      const st = useSubtitleStore.getState()
+      if (st.sequenceId !== id) return
+      if (r.json.edits.length) st.pushUndo()
+      st.adoptFeedback(r.json.sequence.version, r.json.edits, r.json.ids, r.json.authors)
+      // One whose line was deleted went nowhere, and the server dropped it.
+      const gone = ids.filter(x => !r.json.ids.includes(x))
+      if (gone.length) st.setProposals(useSubtitleStore.getState().proposals.filter(p => !gone.includes(p.id)))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se ha podido aplicar.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function discard(proposal: string) {
+    const id = useSubtitleStore.getState().sequenceId
+    if (!id || busy) return
+    setBusy(proposal)
+    setError(null)
+    const r = await api(`/api/sequences/${id}/feedback/${proposal}`, { method: 'DELETE' })
+    setBusy(null)
+    // 404: already settled by someone else, which is what was asked.
+    if (!r.ok && r.status !== 404) return setError(r.error)
+    const st = useSubtitleStore.getState()
+    if (st.sequenceId === id) st.setProposals(st.proposals.filter(p => p.id !== proposal))
+  }
+
+  return { busy, error, accept, discard }
+}
 
 /* ── Traducir ───────────────────────────────────────────────────────────── */
 

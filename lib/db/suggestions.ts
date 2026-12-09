@@ -137,7 +137,18 @@ export interface AppliedFeedback {
   /** The number the version after it got: 2 for v02. */
   milestone: number
   applied: number
+  /** What was written, and which proposals it came from: the editor does the same to its copy. */
+  edits: TextEdit[]
+  ids: string[]
 }
+
+/**
+ * Proposals accepted one by one go into one numbered version: the latest one,
+ * while it is this person's round of feedback, nothing was saved after it, and
+ * it began this recently. Otherwise every line accepted would be a v0N.
+ */
+const ROUND_MINUTES = 60
+const ROUND_NOTE = 'Feedback aplicado'
 
 /**
  * «Aplicar feedback»: every pending proposal written into the sequence in one
@@ -182,7 +193,7 @@ export async function applyFeedback(
         order by s.updated_at`,
       [requireOrg(orgId), sequenceId, ids ? ids.filter(isUuid) : null],
     )
-    if (!pending.length) return { sequence, milestone: 0, applied: 0 }
+    if (!pending.length) return { sequence, milestone: 0, applied: 0, edits: [], ids: [] }
 
     const { subtitles, translations } = readCues(sequence.data)
     const landing = pending.filter(p => textOf(subtitles, translations, p.lang, p.cue_index) !== undefined)
@@ -192,6 +203,15 @@ export async function applyFeedback(
     const [{ last }] = await run<{ last: number }>(
       `select coalesce(max(milestone), 0)::int as last from sequence_versions where org_id = $1 and sequence_id = $2`,
       [requireOrg(orgId), sequenceId],
+    )
+    const [round] = await run<{ id: string; created_at: string }>(
+      `select id, created_at from sequence_versions
+        where org_id = $1 and sequence_id = $2
+          and id = (select id from sequence_versions where org_id = $1 and sequence_id = $2
+                     order by created_at desc, milestone desc nulls last limit 1)
+          and milestone > 1 and created_by = $3 and note like $4
+          and created_at > now() - make_interval(mins => $5)`,
+      [requireOrg(orgId), sequenceId, userId, `${ROUND_NOTE}%`, ROUND_MINUTES],
     )
     const snapshot = (milestone: number, note: string) =>
       run(
@@ -215,10 +235,6 @@ export async function applyFeedback(
     }
     await writeMarks(run, orgId, sequenceId, prev, [...marks.values()])
 
-    const milestone = Math.max(last, 1) + 1
-    const names = [...new Set(pending.map(p => p.author_name))].join(', ')
-    await snapshot(milestone, `Feedback aplicado · ${edits.length === 1 ? '1 cambio' : `${edits.length} cambios`} de ${names}`)
-
     // Kept, applied: the record of which lines the client changed. A proposal
     // for a cue gone since went nowhere, so it goes.
     await run(
@@ -229,6 +245,32 @@ export async function applyFeedback(
       `delete from review_suggestions where org_id = $1 and sequence_id = $2 and id = any($3::uuid[]) and applied_at is null`,
       [requireOrg(orgId), sequenceId, pending.map(p => p.id)],
     )
-    return { sequence: updated, milestone, applied: edits.length }
+
+    // The note counts the whole round: what this press applied and, continuing
+    // one, what the earlier presses did (applied_at is their transaction's now()).
+    const [{ n, names }] = await run<{ n: number; names: string }>(
+      `select count(*)::int as n, string_agg(distinct g.name, ', ') as names
+         from review_suggestions s
+         join review_guests g on g.id = s.guest_id and g.org_id = s.org_id
+        where s.org_id = $1 and s.sequence_id = $2
+          and (s.id = any($3::uuid[]) or ($4::timestamptz is not null and s.applied_at >= $4::timestamptz))`,
+      [requireOrg(orgId), sequenceId, landing.map(p => p.id), round?.created_at ?? null],
+    )
+    const note = `${ROUND_NOTE} · ${n === 1 ? '1 cambio' : `${n} cambios`} de ${names ?? 'el cliente'}`
+
+    let milestone = Math.max(last, 1) + 1
+    if (round) {
+      milestone = last
+      await run(
+        `update sequence_versions v set data = s.data, version = s.version, note = $4
+           from sequences s
+          where v.org_id = $1 and v.id = $3 and s.org_id = $1 and s.id = $2`,
+        [requireOrg(orgId), sequenceId, round.id, note],
+      )
+    } else {
+      await snapshot(milestone, note)
+    }
+
+    return { sequence: updated, milestone, applied: edits.length, edits, ids: landing.map(p => p.id) }
   })
 }

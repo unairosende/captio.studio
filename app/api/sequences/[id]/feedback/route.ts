@@ -2,10 +2,12 @@ import { NextResponse, type NextRequest } from 'next/server'
 
 import { sequenceAdminRefusal } from '@/lib/auth/sequence-admin'
 import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
+import { listCueAuthors } from '@/lib/db/authors'
 import { applyFeedback, countSuggestions } from '@/lib/db/suggestions'
 
 /**
- * «Aplicar feedback»: every correction the clients proposed on this sequence,
+ * «Aplicar feedback»: the corrections the clients proposed on this sequence —
+ * all of them, or the ones named, down to one accepted in the editor —
  * written into it in one numbered save (v02, v03…). See lib/db/suggestions.ts.
  *
  * Team only, and any member: taking in a client's corrections is the everyday
@@ -46,5 +48,6 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const result = await applyFeedback(ctx.orgId, id, ctx.userId, ids)
   if (!result) return NextResponse.json({ error: 'Sequence not found' }, { status: 404 })
-  return NextResponse.json(result)
+  // Who wrote each line now — the client, on the lines taken in — for the editor's initials.
+  return NextResponse.json({ ...result, authors: result.applied ? await listCueAuthors(ctx.orgId, id) : undefined })
 }
