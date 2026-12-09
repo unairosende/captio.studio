@@ -1,3 +1,4 @@
+import { followAnchor, type AnchorOp } from '../../types/comment.ts'
 import { trackIn, type SequenceCues } from './data.ts'
 import type { Subtitle } from './types.ts'
 
@@ -29,12 +30,8 @@ export interface Mark {
 /** Who is saving. Neither set — or null — means nobody to credit. */
 export type Writer = { userId?: string | null; guestId?: string | null }
 
-/** The editor's record of a split or a delete: types/comment.ts AnchorOp. */
-export interface Shift {
-  dropIndex?: number
-  fromIndex: number
-  delta: number
-}
+/** The editor's record of a split, a delete or a reorder. */
+export type Shift = AnchorOp
 
 const key = (lang: string, cue: number) => `${lang}\u0000${cue}`
 
@@ -55,10 +52,7 @@ export function followCues(
   if (shifts.length) {
     for (const c of before) {
       let n: number | null = c.index
-      for (const op of shifts) {
-        if (op.dropIndex === n) n = null
-        else if (n !== null && n >= op.fromIndex) n += op.delta
-      }
+      for (const op of shifts) if (n !== null) n = followAnchor(op, n)
       if (n !== null) moved.set(c.index, n)
     }
   } else if (before.length === after.length) {

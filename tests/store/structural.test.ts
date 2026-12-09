@@ -202,3 +202,41 @@ describe('comment anchors', () => {
     assert.deepEqual(store().comments.map(c => c.cue_index), [1])
   })
 })
+
+describe('reorderByTime', () => {
+  const comment = (cue_index: number): ProjectComment => ({ id: `c${cue_index}`, cue_index }) as ProjectComment
+
+  it('renumbers every language by time, and the notes go with their cue', () => {
+    store().setComments([comment(1), comment(2)])
+    store().pushUndo()
+    // The second cue now plays first.
+    store().retimeMany(new Map([[2, { start: '00:00:00,000', end: '00:00:00,800' }]]))
+    const moved = store().reorderByTime()
+
+    assert.deepEqual([...moved!], [[2, 1], [1, 2]])
+    assert.deepEqual(store().subtitles.map(s => [s.index, s.text]), [[1, 'five six'], [2, 'one two three four']])
+    assert.deepEqual(store().translations.Spanish.map(s => [s.index, s.text]), [[1, 'cinco seis'], [2, 'uno dos tres cuatro']])
+    assert.deepEqual(store().comments.map(c => [c.id, c.cue_index]), [['c1', 2], ['c2', 1]])
+    assert.deepEqual(store().anchorOps, [{ fromIndex: 0, delta: 0, moves: [[2, 1], [1, 2]] }])
+  })
+
+  it('is undone with the move, notes included, in one step', () => {
+    store().setComments([comment(1), comment(2)])
+    store().pushUndo()
+    store().retimeMany(new Map([[2, { start: '00:00:00,000', end: '00:00:00,800' }]]))
+    store().reorderByTime()
+    store().undo()
+
+    assert.deepEqual(store().subtitles.map(s => [s.index, s.start]), [[1, '00:00:01,000'], [2, '00:00:06,000']])
+    assert.deepEqual(store().comments.map(c => [c.id, c.cue_index]), [['c1', 1], ['c2', 2]])
+    store().redo()
+    assert.deepEqual(store().comments.map(c => [c.id, c.cue_index]), [['c1', 2], ['c2', 1]])
+  })
+
+  it('does nothing when the order still holds', () => {
+    store().pushUndo()
+    store().retimeMany(new Map([[2, { start: '00:00:07,000', end: '00:00:09,000' }]]))
+    assert.equal(store().reorderByTime(), null)
+    assert.deepEqual(store().anchorOps, [])
+  })
+})

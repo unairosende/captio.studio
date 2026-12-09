@@ -49,3 +49,21 @@ describe('parseAnchorOps', () => {
     assert.deepEqual(parseAnchorOps({ fromIndex: 1, delta: 1 }), [])
   })
 })
+
+describe('parseAnchorOps, reorders', () => {
+  it('keeps a reorder in which every number left is a number arrived at', () => {
+    assert.deepEqual(
+      parseAnchorOps([{ fromIndex: 0, delta: 0, moves: [[3, 5], [4, 3], [5, 4]] }]),
+      [{ fromIndex: 0, delta: 0, moves: [[3, 5], [4, 3], [5, 4]] }],
+    )
+  })
+
+  it('refuses one that would pile notes onto a cue or leave a number empty', () => {
+    assert.deepEqual(parseAnchorOps([{ fromIndex: 0, delta: 0, moves: [[3, 5], [4, 5]] }]), [])
+    assert.deepEqual(parseAnchorOps([{ fromIndex: 0, delta: 0, moves: [[3, 9]] }]), [])
+    assert.deepEqual(parseAnchorOps([{ fromIndex: 0, delta: 0, moves: [[0, 1], [1, 0]] }]), [])
+    assert.deepEqual(parseAnchorOps([{ fromIndex: 0, delta: 0, moves: [[1.5, 2], [2, 1.5]] }]), [])
+    assert.deepEqual(parseAnchorOps([{ fromIndex: 0, delta: 0, moves: [] }]), [])
+    assert.deepEqual(parseAnchorOps([{ fromIndex: 0, delta: 0, moves: 'all' }]), [])
+  })
+})

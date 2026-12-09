@@ -126,6 +126,20 @@ describe(
       assert.deepEqual(await anchors(orgA, p.id), ['n4@4'])
     })
 
+    it('takes the notes with their cues when cues change places', async () => {
+      const p = await sequenceWithNotes(orgA, [1, 2, 3])
+
+      // A new cut plays 3 first: 3 → 1, 1 → 2, 2 → 3, in one statement.
+      await updateSequence(
+        orgA,
+        p.id,
+        { data: {} },
+        { anchorOps: [{ fromIndex: 0, delta: 0, moves: [[3, 1], [1, 2], [2, 3]] }] },
+      )
+
+      assert.deepEqual(await anchors(orgA, p.id), ['n3@1', 'n1@2', 'n2@3'])
+    })
+
     it('leaves another organisation’s notes where they are', async () => {
       const mine = await sequenceWithNotes(orgA, [3])
       const theirs = await sequenceWithNotes(orgB, [3])

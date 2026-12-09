@@ -179,6 +179,10 @@ export async function applyAnchorOps(
   run: Run = query,
 ): Promise<void> {
   for (const op of ops) {
+    if (op.moves) {
+      await moveAnchors(orgId, sequenceId, op.moves.map(m => m[0]), op.moves.map(m => m[1]), run)
+      continue
+    }
     if (op.dropIndex !== undefined) {
       await dropCommentsForCue(orgId, sequenceId, op.dropIndex, run)
       // A client's proposal for a cue that is gone has nothing left to change.
@@ -224,6 +228,14 @@ export async function remapAnchorsByTiming(
     const n = now.get(c.start)
     if (n !== undefined && n !== c.index) { from.push(c.index); to.push(n) }
   }
+  await moveAnchors(orgId, sequenceId, from, to, run)
+}
+
+/**
+ * Comment and proposal anchors from cue `from[i]` to cue `to[i]`. One
+ * statement per table, so two anchors trading places cannot collide.
+ */
+async function moveAnchors(orgId: string, sequenceId: string, from: number[], to: number[], run: Run): Promise<void> {
   if (!from.length) return
   const params = [requireOrg(orgId), sequenceId, from, to]
   await run(
@@ -240,12 +252,39 @@ export async function remapAnchorsByTiming(
   )
 }
 
-/** Reject anything that is not a shift the editor could have produced. */
+/** A track longer than this is not one the editor holds; neither is a reorder of it. */
+const MAX_MOVES = 20_000
+
+/**
+ * A reorder, or null: pairs of cue numbers in which every number a cue leaves
+ * is one another cue arrives at. Anything else would pile one cue's notes onto
+ * another's, which no move in time does.
+ */
+function readMoves(value: unknown): [number, number][] | null {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_MOVES) return null
+  const from = new Set<number>()
+  const to = new Set<number>()
+  for (const pair of value) {
+    if (!Array.isArray(pair) || pair.length !== 2) return null
+    const [a, b] = pair
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 1 || b < 1 || from.has(a) || to.has(b)) return null
+    from.add(a)
+    to.add(b)
+  }
+  for (const n of from) if (!to.has(n)) return null
+  return value as [number, number][]
+}
+
+/** Reject anything that is not a shift or a reorder the editor could have produced. */
 export function parseAnchorOps(value: unknown): AnchorOp[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((raw): AnchorOp[] => {
     if (!raw || typeof raw !== 'object') return []
-    const { dropIndex, fromIndex, delta } = raw as Record<string, unknown>
+    const { dropIndex, fromIndex, delta, moves } = raw as Record<string, unknown>
+    if (moves !== undefined) {
+      const pairs = readMoves(moves)
+      return pairs ? [{ fromIndex: 0, delta: 0, moves: pairs }] : []
+    }
     if (!Number.isInteger(fromIndex) || !Number.isInteger(delta)) return []
     // A cue moves by one place at a time; anything larger is not an edit the
     // editor makes, and a stray thousand would scatter a sequence's notes.

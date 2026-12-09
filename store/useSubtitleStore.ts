@@ -10,9 +10,9 @@ import type {
 import type { GlossaryEntry, ReviewNote } from '../lib/ai/prompt.ts'
 import type { AnchorEdit, AnchorOp, CueAuthor, ProjectComment, Proposal } from '../types/comment.ts'
 import type { Playback } from '../types/media.ts'
-import { deleteAnchors, splitAnchors } from '../types/comment.ts'
+import { deleteAnchors, followAnchor, reorderAnchors, splitAnchors } from '../types/comment.ts'
 import { canAdminSequence } from '../lib/sequence-admin.ts'
-import { DEFAULT_SETTINGS, applyTextEdits, deleteCue, inOrder, keyBeforeEdit, mergeGlossaries, qcFor, qcTrack, sameWords, sourceKey, splitCue, trackIn, type SequenceSettings, type TextEdit } from '../lib/subtitles/index.ts'
+import { DEFAULT_SETTINGS, applyTextEdits, deleteCue, inOrder, keyBeforeEdit, mergeGlossaries, qcFor, qcTrack, sameWords, sourceKey, splitCue, srtToSec, trackIn, type SequenceSettings, type TextEdit } from '../lib/subtitles/index.ts'
 
 /**
  * Deep enough to cover a session's worth of second thoughts, shallow enough
@@ -54,9 +54,10 @@ const snapshot = (s: { subtitles: Subtitle[]; translations: TranslationStore }):
  * front of the person who just split the cue.
  */
 function reanchor<T extends { cue_index: number }>(comments: T[], op: AnchorOp): T[] {
-  return comments
-    .filter(c => op.dropIndex === undefined || c.cue_index !== op.dropIndex)
-    .map(c => (c.cue_index >= op.fromIndex ? { ...c, cue_index: c.cue_index + op.delta } : c))
+  return comments.flatMap(c => {
+    const n = followAnchor(op, c.cue_index)
+    return n === null ? [] : n === c.cue_index ? [c] : [{ ...c, cue_index: n }]
+  })
 }
 
 /**
@@ -372,6 +373,15 @@ interface AppState {
   updateSource: (index: number, text: string) => void
   /** Timings belong to the cue, not to any one language. */
   retimeSubtitle: (index: number, start: string, end: string) => void
+  /** Several cues at once, by number. No undo step: the caller marks one. */
+  retimeMany: (times: Map<number, { start: string; end: string }>) => void
+  /**
+   * The cues back in the order they play, once a move took some past others:
+   * renumbered in every language, the notes going with their cue. Recorded on
+   * the undo step the move began with, so undoing the move undoes this too.
+   * Old number → new, or null when nothing changed places.
+   */
+  reorderByTime: () => Map<number, number> | null
   /**
    * Structural edits, applied to every language at once.
    *
@@ -724,6 +734,41 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       dirty: true,
     }
   }),
+
+  retimeMany: times => set(s => {
+    const move = (subs: Subtitle[]) =>
+      subs.map(sub => {
+        const t = times.get(sub.index)
+        return t ? { ...sub, start: t.start, end: t.end } : sub
+      })
+    return {
+      subtitles: move(s.subtitles),
+      translations: Object.fromEntries(Object.entries(s.translations).map(([lang, subs]) => [lang, move(subs)])),
+      dirty: true,
+    }
+  }),
+
+  reorderByTime: () => {
+    const order = [...get().subtitles].sort((a, b) => srtToSec(a.start) - srtToSec(b.start) || a.index - b.index)
+    const renumber = new Map(order.map((c, i) => [c.index, i + 1]))
+    const moves = [...renumber].filter(([from, to]) => from !== to)
+    if (!moves.length) return null
+    const edit = reorderAnchors(moves)
+    const apply = (subs: Subtitle[]) =>
+      subs.map(c => ({ ...c, index: renumber.get(c.index) ?? c.index })).sort((a, b) => a.index - b.index)
+    set(s => ({
+      ...structural(s, apply),
+      // The step the move pushed: undoing it puts the old order back, and the notes with it.
+      past: s.past.length ? [...s.past.slice(0, -1), { ...s.past[s.past.length - 1], edit }] : s.past,
+      comments: reanchor(s.comments, edit.op),
+      proposals: reanchor(s.proposals, edit.op),
+      authors: reanchor(s.authors, edit.op),
+      anchorOps: [...s.anchorOps, edit.op],
+      renumbered: s.renumbered + 1,
+      selected: s.selected === null ? null : followAnchor(edit.op, s.selected),
+    }))
+    return renumber
+  },
 
   splitSubtitle: (index, atSec) => {
     const edit = splitAnchors(index)

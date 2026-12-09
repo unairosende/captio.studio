@@ -64,6 +64,19 @@ export interface AnchorOp {
   dropIndex?: number
   fromIndex: number
   delta: number
+  /**
+   * A reorder rather than a shift: [old number, new number] for every cue that
+   * changed place, when cues moved in time past each other — a new cut of the
+   * film, a block dragged along the timeline. `delta` is 0 alongside it.
+   */
+  moves?: [number, number][]
+}
+
+/** Where an anchor on cue `n` is after `op`; null when its cue was deleted. */
+export function followAnchor(op: AnchorOp, n: number): number | null {
+  if (op.dropIndex === n) return null
+  if (op.moves) return op.moves.find(([from]) => from === n)?.[1] ?? n
+  return n >= op.fromIndex ? n + op.delta : n
 }
 
 /** The shift and the shift that takes it back, recorded together so undo can replay it. */
@@ -75,6 +88,12 @@ export interface AnchorEdit {
 export const splitAnchors = (index: number): AnchorEdit => ({
   op:   { fromIndex: index + 1, delta:  1 },
   undo: { fromIndex: index + 1, delta: -1 },
+})
+
+/** Cues that changed places: every note goes with its cue, and comes back with it on undo. */
+export const reorderAnchors = (moves: [number, number][]): AnchorEdit => ({
+  op:   { fromIndex: 0, delta: 0, moves },
+  undo: { fromIndex: 0, delta: 0, moves: moves.map(([from, to]) => [to, from]) },
 })
 
 /**

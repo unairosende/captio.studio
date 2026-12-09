@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { deleteAnchors, splitAnchors } from '../../types/comment.ts'
+import { deleteAnchors, reorderAnchors, splitAnchors } from '../../types/comment.ts'
 import { asMachineWrote, diffMarks, followCues, replayAuthors, stampAuthors, type Mark } from '../../lib/subtitles/authors.ts'
 import type { SequenceCues } from '../../lib/subtitles/data.ts'
 import type { Subtitle } from '../../lib/subtitles/types.ts'
@@ -124,5 +124,17 @@ describe('writing the marks back', () => {
     const { gone, added } = diffMarks(prev, next)
     assert.deepEqual(who(gone), ['source:2:ana'])
     assert.deepEqual(who(added), ['source:2:bea', 'source:3:bea'])
+  })
+})
+
+describe('cues that changed places', () => {
+  it('follows each cue to its new number, and keeps its mark', () => {
+    const before = track([cue(1, 'a'), cue(2, 'b'), cue(3, 'c')])
+    // 3 played first in the new cut: 3 → 1, 1 → 2, 2 → 3.
+    const after = track([cue(1, 'c'), cue(2, 'a'), cue(3, 'b')])
+    const ops = [reorderAnchors([[3, 1], [1, 2], [2, 3]]).op]
+    assert.deepEqual([...followCues(before.subtitles, after.subtitles, ops)], [[1, 2], [2, 3], [3, 1]])
+    const marks = stampAuthors([mark('source', 3, 'ana')], before, after, ops, { userId: 'bob' }, 't1')
+    assert.deepEqual(who(marks), ['source:1:ana'])
   })
 })
