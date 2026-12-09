@@ -754,8 +754,8 @@ export function useRecut() {
     const say = (text: string) => setJob({ running: true, text: `Cuadrando · ${text}` })
     try {
       say('preparando el vídeo…')
-      const id = playback?.file ? await sendForTranscription(playback.file, playback, m => say(m.toLowerCase())) : mediaId
-      if (!id || !playback) throw new Error('Este vídeo no está guardado con la secuencia: cárgalo otra vez para cuadrar.')
+      const id = playback?.file ? await sendForTranscription(playback.file, playback, m => say(m.toLowerCase())) : (mediaId ?? playback?.mediaId)
+      if (!id || !playback) throw new Error('No hay vídeo que escuchar: carga el montaje nuevo para cuadrar.')
       if (reopened(epoch)) return setJob(null)
       if (playback.file) useSubtitleStore.getState().setMediaId(id)
 
@@ -768,7 +768,7 @@ export function useRecut() {
       spent()
       const now = useSubtitleStore.getState()
       // Still this material: another file loaded meanwhile is not what was heard.
-      const same = playback.file ? now.playback?.file === playback.file : now.mediaId === id
+      const same = now.playback === playback || (!!playback.file && now.playback?.file === playback.file)
       if (reopened(epoch) || !same) return setJob(null)
 
       const heard = (data.words as TimedWord[] | undefined) ?? []

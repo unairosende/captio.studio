@@ -22,4 +22,6 @@ export interface Playback {
    * without choosing it a second time.
    */
   file?: File
+  /** The upload this plays, when it came from the bucket: what a fresh listen to it is asked for by. */
+  mediaId?: string
 }

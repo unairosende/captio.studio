@@ -44,5 +44,6 @@ export async function sequencePlayback(orgId: string, sequenceId: string): Promi
     filename: media.filename ?? '',
     durationSeconds: media.duration_seconds === null ? null : Number(media.duration_seconds),
     peaks: media.peaks ?? [],
+    mediaId: media.id,
   }
 }
