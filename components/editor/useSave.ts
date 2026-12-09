@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { GlossaryEntry } from '@/lib/ai/prompt'
 import { api, send } from '@/lib/api'
-import { readSettings } from '@/lib/subtitles'
+import { inOrder, readSettings } from '@/lib/subtitles'
 import { changedSince, reopened, type Sent, useSubtitleStore } from '@/store/useSubtitleStore'
 import type { CueAuthor, ProjectComment, Proposal } from '@/types/comment'
 import type { Playback } from '@/types/media'
@@ -24,6 +24,7 @@ interface Saved {
   source_lang?: string | null
   admin_id?: string | null
   admin_name?: string | null
+  target_langs?: string[]
   data?: {
     subtitles?: Subtitle[]
     translations?: TranslationStore
@@ -191,7 +192,7 @@ export function useSave() {
       projectId: s.project_id,
       projectName,
       subtitles: s.data?.subtitles ?? [],
-      translations: s.data?.translations ?? {},
+      translations: inOrder(s.data?.translations ?? {}, s.target_langs ?? []),
       glossary,
       playback: r.json.playback ?? null,
       settings: readSettings((s.data as { settings?: unknown } | undefined)?.settings),

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
 import { ago } from '@/lib/ago'
 import { initials } from '@/lib/initials'
@@ -61,7 +61,7 @@ interface Editing { index: number; col: Col; caret: number }
 export default function CueTable({ filter, onFilter, onImport, onComment, viewer, onViewer }: Props) {
   const {
     subtitles, translations, activeTab, viewMode, settings, srcLang, glossary, client, org, comments, proposals, authors, reviewNotes, translateJob, sequenceId,
-    selected, select, switchToTab, closeTab, setViewMode, updateSubtitle, updateSource, setCues, pushUndo, splitSubtitle, deleteSubtitle, admin,
+    selected, select, switchToTab, closeTab, moveLang, setViewMode, updateSubtitle, updateSource, setCues, pushUndo, splitSubtitle, deleteSubtitle, admin,
   } = useSubtitleStore()
   const mayAdmin = useSubtitleStore(canAdmin)
 
@@ -191,6 +191,38 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
   // When the tabs do not all fit, the open one is never the one past the edge.
   const strip = useRef<HTMLDivElement>(null)
   useEffect(() => { strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [activeTab])
+
+  /* ── Order: a tab is dragged to its place, or moved with ⌥← ⌥→ ─────────── */
+
+  /* The original stays first; a language goes before or after the tab it is
+     dropped on, by which half the pointer is over. The save keeps the order
+     in target_langs, so the team and the client's sheet see it too. */
+  const [drag, setDrag] = useState<string | null>(null)
+  const [drop, setDrop] = useState<{ col: Col; side: 'before' | 'after' } | null>(null)
+  const dnd = (col: Col) => ({
+    draggable: col !== 'source',
+    'data-dragging': drag === col || undefined,
+    'data-drop': drop?.col === col ? drop.side : undefined,
+    onDragStart: (e: DragEvent) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', col); setDrag(col) },
+    onDragEnd: () => { setDrag(null); setDrop(null) },
+    onDragOver: (e: DragEvent<HTMLElement>) => {
+      if (!drag || drag === col) return
+      e.preventDefault()
+      const r = e.currentTarget.getBoundingClientRect()
+      const side = col === 'source' || e.clientX > r.left + r.width / 2 ? 'after' : 'before'
+      if (drop?.col !== col || drop.side !== side) setDrop({ col, side })
+    },
+    onDragLeave: (e: DragEvent<HTMLElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrop(null) },
+    onDrop: (e: DragEvent) => {
+      e.preventDefault()
+      if (drag && drop) {
+        const others = langs.filter(l => l !== drag)
+        moveLang(drag, drop.col === 'source' ? 0 : others.indexOf(drop.col) + (drop.side === 'after' ? 1 : 0))
+      }
+      setDrag(null)
+      setDrop(null)
+    },
+  })
 
   /* ── Search: marks what it finds, ⏎ jumps ───────────────────────────────── */
 
@@ -357,6 +389,10 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
       const row = e.currentTarget.querySelector<HTMLElement>(`[data-cue="${selected}"]`)
       const r = row?.getBoundingClientRect()
       if (r) setCtx({ x: r.left + 160, y: Math.min(r.top + 8, window.innerHeight - 180), index: selected })
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.altKey) {
+      // The open language one place over; the original does not move.
+      e.preventDefault()
+      if (activeTab !== 'source') moveLang(activeTab, langs.indexOf(activeTab) + (e.key === 'ArrowRight' ? 1 : -1))
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
 
       // The language beside this one, as the tabs are ordered — the folded
@@ -405,13 +441,13 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
     const busy = col !== 'source' && translateJob.running && translateJob.message.includes(shortLang(col))
     if (compare && folded.has(col)) {
       return (
-        <button key={col} className="tab" data-folded="" aria-label={`Desplegar ${label(col)}`} title={`Desplegar ${label(col)}`} onClick={() => unfold(col)}>
+        <button key={col} className="tab" data-folded="" {...dnd(col)} aria-label={`Desplegar ${label(col)}`} title={`Desplegar ${label(col)}`} onClick={() => unfold(col)}>
           <span>{label(col)}</span>
         </button>
       )
     }
     return (
-      <button key={col} className="tab" role="tab" aria-selected={activeTab === col} aria-busy={busy || undefined} data-qc={worst(col)} onClick={() => switchToTab(col)}>
+      <button key={col} className="tab" role="tab" {...dnd(col)} aria-selected={activeTab === col} aria-busy={busy || undefined} data-qc={worst(col)} onClick={() => switchToTab(col)}>
         <span>{label(col)}</span>
         <span className="tab-dot" />
         {compare && columns.length > 1 && (

@@ -11,7 +11,7 @@ import { getProject } from '@/lib/db/projects'
 import { getSequence } from '@/lib/db/sequences'
 import { getEntitlement } from '@/lib/entitlement'
 import { sequencePlayback } from '@/lib/storage/playback'
-import { readCues } from '@/lib/subtitles/data'
+import { inOrder, readCues } from '@/lib/subtitles/data'
 import { readSettings } from '@/lib/subtitles/settings'
 import { portalOrigin } from '@/lib/portalSend'
 
@@ -75,6 +75,7 @@ export default async function TranslatePage({ searchParams }: Props) {
   // Its own round trip, after the project: which client is only known once the
   // project row is read.
   const client = project.client_id ? await getClient(orgId, project.client_id) : null
+  const cues = readCues(sequence?.data)
 
   return (
     <TranslateClient
@@ -94,7 +95,8 @@ export default async function TranslatePage({ searchParams }: Props) {
           id: sequence.id,
           name: sequence.name,
           version: sequence.version,
-          ...readCues(sequence.data),
+          subtitles: cues.subtitles,
+          translations: inOrder(cues.translations, sequence.target_langs),
           settings: readSettings((sequence.data as { settings?: unknown } | null)?.settings),
           srcLang: sequence.source_lang,
           admin: { id: sequence.admin_id, name: sequence.admin_name ?? null },

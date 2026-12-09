@@ -140,3 +140,30 @@ describe('the open tab', () => {
     assert.equal(store().activeTab, 'French')
   })
 })
+
+describe('the order of the languages', () => {
+  it('moves a tab, marks the work unsaved, and stays put when a word is taken back', () => {
+    store().setTranslation('French', track)
+    store().setTranslation('German', track)
+    store().setTranslation('Spanish', track)
+    store().pushUndo()
+    store().updateSubtitle('French', 1, 'retouché')
+    useSubtitleStore.setState({ dirty: false })
+
+    store().moveLang('Spanish', 0)
+    assert.deepEqual(Object.keys(store().translations), ['Spanish', 'French', 'German'])
+    assert.equal(store().dirty, true)
+
+    store().undo()
+    assert.equal(store().translations.French[0].text, 'line 1')
+    assert.deepEqual(Object.keys(store().translations), ['Spanish', 'French', 'German'])
+  })
+
+  it('does nothing when the tab lands where it was', () => {
+    store().setTranslation('French', track)
+    store().setTranslation('German', track)
+    const before = store().translations
+    store().moveLang('German', 1)
+    assert.equal(store().translations, before)
+  })
+})

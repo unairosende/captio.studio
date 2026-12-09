@@ -262,15 +262,15 @@ export function Pieces() {
 
       <Grid
         title="Pestañas de idioma"
-        note={<>Pestañas de fichero: la activa se funde con la tabla, las demás van hundidas. Un idioma que se traduce lleva un punto que gira; uno con fallos, un punto ámbar o rojo. La cruz solo aparece al pasar el ratón o en la activa. Comparando, una pestaña se pliega a una tira de 28 px y vuelve al pulsarla. En la tabla encogen a la par hasta el ancho de su nombre, y una línea aparta las cifras del idioma abierto.</>}
+        note={<>Pestañas de fichero: la activa se funde con la tabla, las demás van hundidas. Un idioma que se traduce lleva un punto que gira; uno con fallos, un punto ámbar o rojo. La cruz solo aparece al pasar el ratón o en la activa. Comparando, una pestaña se pliega a una tira de 28 px y vuelve al pulsarla. Un idioma se arrastra a su sitio (o ⌥← ⌥→): en «activo», FR va en hueco camino de quedar detrás del original, y la línea de tinta dice dónde caerá. En la tabla encogen a la par hasta el ancho de su nombre, y una línea aparta las cifras del idioma abierto.</>}
       >
         {st => (
           <div className="tabs" role="tablist">
-            <button className="tab" role="tab" aria-selected={st !== 'activo'}><span>Castellano</span></button>
+            <button className="tab" role="tab" aria-selected={st !== 'activo'} data-drop={st === 'activo' ? 'after' : undefined}><span>Castellano</span></button>
             <button className="tab" role="tab" {...(st === 'error' ? { 'data-qc': 'danger' } : st === 'activo' ? { 'aria-selected': true } : at(st))}>
               <span>EN</span><span className="tab-dot" /><span className="tab-x">×</span>
             </button>
-            <button className="tab" role="tab"><span>FR</span><span className="tab-dot" /><span className="tab-fold" role="button" tabIndex={-1} aria-label="Plegar FR">‹</span></button>
+            <button className="tab" role="tab" data-dragging={st === 'activo' || undefined}><span>FR</span><span className="tab-dot" /><span className="tab-fold" role="button" tabIndex={-1} aria-label="Plegar FR">‹</span></button>
             <button className="tab" data-folded="" aria-label="Desplegar DE"><span>DE</span></button>
           </div>
         )}

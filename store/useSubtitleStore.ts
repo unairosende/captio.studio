@@ -12,7 +12,7 @@ import type { AnchorEdit, AnchorOp, CueAuthor, ProjectComment, Proposal } from '
 import type { Playback } from '../types/media.ts'
 import { deleteAnchors, splitAnchors } from '../types/comment.ts'
 import { canAdminSequence } from '../lib/sequence-admin.ts'
-import { DEFAULT_SETTINGS, applyTextEdits, deleteCue, keyBeforeEdit, mergeGlossaries, qcFor, qcTrack, sameWords, sourceKey, splitCue, trackIn, type SequenceSettings, type TextEdit } from '../lib/subtitles/index.ts'
+import { DEFAULT_SETTINGS, applyTextEdits, deleteCue, inOrder, keyBeforeEdit, mergeGlossaries, qcFor, qcTrack, sameWords, sourceKey, splitCue, trackIn, type SequenceSettings, type TextEdit } from '../lib/subtitles/index.ts'
 
 /**
  * Deep enough to cover a session's worth of second thoughts, shallow enough
@@ -66,11 +66,12 @@ function reanchor<T extends { cue_index: number }>(comments: T[], op: AnchorOp):
  * translation that no longer exists — the editor then renders an empty language
  * with no way back to the source.
  */
-function restore(state: { activeTab: string }, snap: Snapshot) {
+function restore(state: { activeTab: string; translations: TranslationStore }, snap: Snapshot) {
   const stillThere = snap.translations[state.activeTab] !== undefined
   return {
     subtitles: snap.subtitles,
-    translations: snap.translations,
+    // The order of the languages is not an edit: taking back a word leaves the tabs where they are.
+    translations: inOrder(snap.translations, Object.keys(state.translations)),
     activeTab: state.activeTab === 'source' || stillThere ? state.activeTab : 'source',
   }
 }
@@ -384,6 +385,8 @@ interface AppState {
   setReviewNotes: (lang: string, notes: ReviewNote[]) => void
   clearReviewNotes: (lang: string) => void
   closeTab: (lang: string) => void
+  /** A language to another place among the tabs, counted without it; the save keeps it for everybody. */
+  moveLang: (lang: string, to: number) => void
   switchToTab: (tab: string) => void
   /**
    * The cue the inspector is showing, by index. Not part of the undo
@@ -778,6 +781,14 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       reviewNotes,
       activeTab: s.activeTab === lang ? 'source' : s.activeTab,
     }
+  }),
+
+  moveLang: (lang, to) => set(s => {
+    const was = Object.keys(s.translations)
+    const order = was.filter(l => l !== lang)
+    order.splice(Math.max(0, Math.min(to, order.length)), 0, lang)
+    if (!was.includes(lang) || order.every((l, i) => l === was[i])) return {}
+    return { translations: inOrder(s.translations, order), dirty: s.dirty || s.subtitles.length > 0 }
   }),
 
   switchToTab: tab => set({ activeTab: tab }),

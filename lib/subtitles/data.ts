@@ -29,6 +29,19 @@ export function readCues(data: unknown): SequenceCues {
 }
 
 /**
+ * The tracks in the order given, any it leaves out after them as they came.
+ *
+ * jsonb does not keep the order of an object's keys — it sorts them by length
+ * — so the order the team chose lives in `sequences.target_langs` and is put
+ * back here on reading.
+ */
+export function inOrder(translations: Translations, order: readonly string[]): Translations {
+  const keys = Object.keys(translations)
+  const first = order.filter(l => Object.hasOwn(translations, l))
+  return Object.fromEntries([...first, ...keys.filter(l => !first.includes(l))].map(l => [l, translations[l]]))
+}
+
+/**
  * A language's track, or nothing. Own keys only: every object answers
  * `constructor` and `toString`, and a request naming one would otherwise get a
  * function back where a track was expected — a 500 instead of "no such language".

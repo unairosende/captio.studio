@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { UnknownCueError, applyTextEdits, readCues } from '../../lib/subtitles/data.ts'
+import { UnknownCueError, applyTextEdits, inOrder, readCues } from '../../lib/subtitles/data.ts'
 import type { Subtitle } from '../../types/subtitle.ts'
 
 /**
@@ -77,5 +77,13 @@ describe('applyTextEdits', () => {
       { lang: 'Spanish', index: 1, text: 'second' },
     ])
     assert.equal(got.translations.Spanish[0].text, 'second')
+  })
+})
+
+describe('inOrder', () => {
+  it('puts the tracks in the order given, and keeps the ones it leaves out after them', () => {
+    const t = { French: [], German: [], vlaams: [], Italian: [], Spanish: [] }
+    assert.deepEqual(Object.keys(inOrder(t, ['Spanish', 'Gone', 'vlaams'])), ['Spanish', 'vlaams', 'French', 'German', 'Italian'])
+    assert.deepEqual(Object.keys(inOrder(t, [])), Object.keys(t))
   })
 })

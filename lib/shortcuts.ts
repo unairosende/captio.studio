@@ -51,6 +51,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
     items: [
       { keys: '↑ ↓', does: 'Cue anterior y siguiente' },
       { keys: '← →', does: 'Idioma anterior y siguiente' },
+      { keys: '⌥← ⌥→', does: 'Mover el idioma abierto un sitio; también arrastrando su pestaña' },
       { keys: '⏎', does: 'Corregir el cue seleccionado' },
       { keys: 'Tab · ⇧Tab', does: 'Corrigiendo: la celda siguiente y la anterior, idioma a idioma y luego cue a cue' },
       { keys: '⌘⏎', does: 'Confirmar la corrección' },
