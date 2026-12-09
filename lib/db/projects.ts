@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
 import type { GlossaryEntry } from '../ai/prompt.ts'
-import { query, queryOne, requireOrg, transaction } from './client.ts'
+import { learnedKey, mergeLearned, type LearnedTerm } from '../subtitles/learned.ts'
+import { isUuid, query, queryOne, requireOrg, transaction } from './client.ts'
 
 /**
  * A project: the job, not the track.
@@ -195,8 +196,57 @@ export async function updateProject(
 }
 
 /**
- * A copy to start the next job from: the terms, the client, and every sequence
- * as it stands, each with the picture it plays.
+ * What the project has learned from its corrections. See lib/subtitles/learned.ts.
+ *
+ * Not on `ProjectSummary`, which every project list carries: up to two hundred
+ * terms per project are worth reading only where they are used.
+ */
+export async function getLearned(orgId: string, id: string): Promise<LearnedTerm[]> {
+  if (!isUuid(id)) return []
+  const row = await queryOne<{ learned: LearnedTerm[] }>(
+    `select learned from projects where org_id = $1 and id = $2`,
+    [requireOrg(orgId), id],
+  )
+  return row?.learned ?? []
+}
+
+/**
+ * New lessons, merged into what the row holds now — read under lock, so two
+ * saves learning at once both keep theirs.
+ */
+export async function addLearned(orgId: string, id: string, fresh: Omit<LearnedTerm, 'at'>[]): Promise<void> {
+  if (!fresh.length) return
+  await transaction(async run => {
+    const [row] = await run<{ learned: LearnedTerm[] }>(
+      `select learned from projects where org_id = $1 and id = $2 for update`,
+      [requireOrg(orgId), id],
+    )
+    if (!row) return
+    await run(`update projects set learned = $3 where org_id = $1 and id = $2`, [
+      requireOrg(orgId),
+      id,
+      JSON.stringify(mergeLearned(row.learned ?? [], fresh, new Date().toISOString())),
+    ])
+  })
+}
+
+/** One lesson taken back, by `learnedKey`. The list as it stands after, or null for no such project. */
+export async function forgetLearned(orgId: string, id: string, key: string): Promise<LearnedTerm[] | null> {
+  return transaction(async run => {
+    const [row] = await run<{ learned: LearnedTerm[] }>(
+      `select learned from projects where org_id = $1 and id = $2 for update`,
+      [requireOrg(orgId), id],
+    )
+    if (!row) return null
+    const kept = (row.learned ?? []).filter(t => learnedKey(t) !== key)
+    await run(`update projects set learned = $3 where org_id = $1 and id = $2`, [requireOrg(orgId), id, JSON.stringify(kept)])
+    return kept
+  })
+}
+
+/**
+ * A copy to start the next job from: the terms (typed and learned), the client, and every
+ * sequence as it stands, each with the picture it plays.
  *
  * Not the comments, the review links or the history. Those are conversations
  * about the original, and a client opening the copy's link to find notes on
@@ -224,8 +274,8 @@ export async function duplicateProject(
 ): Promise<ProjectRow | null> {
   return transaction(async run => {
     const [project] = await run<ProjectRow>(
-      `insert into projects (org_id, name, glossary, client_id, dismissed_variants, created_by)
-       select org_id, $3, glossary, client_id, dismissed_variants, $4
+      `insert into projects (org_id, name, glossary, client_id, dismissed_variants, learned, created_by)
+       select org_id, $3, glossary, client_id, dismissed_variants, learned, $4
          from projects where org_id = $1 and id = $2
        returning *`,
       [requireOrg(orgId), id, name, createdBy ?? null],

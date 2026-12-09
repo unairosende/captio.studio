@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from 'next/server'
+import { after, NextResponse, type NextRequest } from 'next/server'
 
 import { notTheAdmin, sequenceAdminRefusal } from '@/lib/auth/sequence-admin'
 import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
@@ -9,6 +9,7 @@ import { attachMedia } from '@/lib/db/media'
 import { listProposals } from '@/lib/db/suggestions'
 import { ConflictError, getSequence, getSequenceState, setSequenceAdmin, updateSequence } from '@/lib/db/sequences'
 import { eraseSequence } from '@/lib/erasure'
+import { learnFromSave } from '@/lib/learn'
 import { adminOnlyChange, canAdminSequence } from '@/lib/sequence-admin'
 import { sequencePlayback } from '@/lib/storage/playback'
 
@@ -98,6 +99,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         restore: body?.restore === true,
         // A whole file loaded over the track: nobody wrote those lines here.
         replaced: body?.replaced === true,
+        // What the project learns from the corrections, once the editor has its answer.
+        onCues: (was, now, projectId) => after(() => learnFromSave(ctx.orgId, projectId, was, now)),
       },
     )
 

@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { NextResponse, type NextRequest } from 'next/server'
 
+import { CLAUDE_MODEL } from '@/lib/ai/claude'
 import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
 import {
   TranslationFormatError,
@@ -43,14 +44,6 @@ export const maxDuration = 300
  * Groq was a second fallback until 2026-12-09. Its free tier refused the second
  * batch in a row, so it rescued little, and it was one more subprocessor.
  */
-
-/**
- * Chosen for how its subtitles read (Unai's call, 2026-12-09), knowing it costs
- * several times what Gemini does per batch. Thinking cannot be turned off on
- * this model; effort is the only dial, and `low` keeps a batch of short lines
- * from paying for reasoning it does not need.
- */
-const CLAUDE_MODEL = 'claude-opus-5-5'
 
 /**
  * Same budget as Gemini's below, and for the same reason: the fallback has to

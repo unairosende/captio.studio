@@ -40,7 +40,7 @@ export function parseGlossary(value: unknown, max = MAX_GLOSSARY): GlossaryEntry
   const entries: GlossaryEntry[] = []
   for (const raw of value) {
     if (!raw || typeof raw !== 'object') return null
-    const { term, translation, variants } = raw as Record<string, unknown>
+    const { term, translation, variants, learned } = raw as Record<string, unknown>
     if (typeof term !== 'string' || term.length > MAX_NAME) return null
     if (translation !== undefined && translation !== null && typeof translation !== 'string') {
       return null
@@ -62,6 +62,8 @@ export function parseGlossary(value: unknown, max = MAX_GLOSSARY): GlossaryEntry
       term,
       ...(translation ? { translation: translation as string } : {}),
       ...(spelt.length ? { variants: spelt } : {}),
+      // Only ever true: a job sends what the project learned along with what was typed.
+      ...(learned === true ? { learned: true } : {}),
     })
   }
   return entries

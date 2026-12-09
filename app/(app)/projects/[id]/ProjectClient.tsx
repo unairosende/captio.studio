@@ -12,9 +12,9 @@ import type { ClientOption } from '@/lib/db/clients'
 import type { ProjectSummary } from '@/lib/db/projects'
 import type { ReviewLinkSummary } from '@/lib/db/review-links'
 import type { SequenceSummary } from '@/lib/db/sequences'
-import { describeSequence, shortLang } from '@/lib/lang'
+import { describeSequence, langLabel, shortLang } from '@/lib/lang'
 import { canAdminSequence, onlyTheAdmin } from '@/lib/sequence-admin'
-import { suggestionKey, type VariantSuggestion } from '@/lib/subtitles'
+import { learnedKey, suggestionKey, type LearnedTerm, type VariantSuggestion } from '@/lib/subtitles'
 
 import ReviewLinks from './ReviewLinks'
 import s from './project.module.css'
@@ -33,6 +33,8 @@ interface Props {
   org: { name: string; glossary: GlossaryEntry[] }
   /** Corrections the team keeps making to transcriptions, offered as variants. */
   suggestions: VariantSuggestion[]
+  /** What the project learned from the team's corrections. See lib/subtitles/learned.ts. */
+  learned: LearnedTerm[]
 }
 
 /**
@@ -43,7 +45,7 @@ interface Props {
  * is the thing the project exists to hold. Somebody setting up a job spells
  * the character names once, here, before anybody starts on reel one.
  */
-export default function ProjectClient({ viewer, project, sequences, links, clients, client, org, suggestions }: Props) {
+export default function ProjectClient({ viewer, project, sequences, links, clients, client, org, suggestions, learned }: Props) {
   const who = { userId: viewer.id, role: viewer.role }
   const mayAdmin = (q: SequenceSummary) => canAdminSequence(who, q.admin_id)
   const linkRefusal = (sequenceId: string | null): string | null => {
@@ -62,6 +64,8 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
   const [assigning, setAssigning] = useState(false)
   // The suggestion being filed or declined, by its key.
   const [deciding, setDeciding] = useState<string | null>(null)
+  // The learned term being forgotten, by its key.
+  const [forgetting, setForgetting] = useState<string | null>(null)
 
   /**
    * Renaming, inline rather than through `prompt()`.
@@ -117,6 +121,19 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
             : await send(`/api/projects/${project.id}`, { addVariant: pick }, 'PATCH')
     setDeciding(null)
 
+    if (!r.ok) {
+      setError(r.error)
+      return
+    }
+    router.refresh()
+  }
+
+  /** Take back something the project learned wrong. The next save may teach it again if the team keeps correcting it. */
+  async function forget(t: LearnedTerm) {
+    setForgetting(learnedKey(t))
+    setError(null)
+    const r = await send(`/api/projects/${project.id}`, { forgetLearned: learnedKey(t) }, 'PATCH')
+    setForgetting(null)
     if (!r.ok) {
       setError(r.error)
       return
@@ -397,6 +414,43 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
           url="/api/organization/glossary"
           onError={setError}
         />
+
+        {/* ── Aprendido ───────────────────────────────────────────────────
+            Below the glossaries because it ranks below them: what somebody
+            typed wins any term the project only learned. */}
+        {learned.length > 0 && (
+          <>
+            <div className={s.sectionHead}>
+              <h2>Aprendido</h2>
+              <span className={s.spacer} />
+              <span className="muted">{learned.length}</span>
+            </div>
+            <div className={`card ${s.stack}`}>
+              <div className={s.hint}>
+                Lo que el proyecto ha aprendido solo de las correcciones del equipo: nombres bien escritos para las
+                próximas transcripciones y cómo traducís cada término. Un glosario de arriba gana siempre. Si algo no
+                está bien, olvídalo.
+              </div>
+              <div className={s.suggestions}>
+                {[...learned].reverse().map(t => {
+                  const key = learnedKey(t)
+                  return (
+                    <div key={key} className={s.suggestion}>
+                      <span className={s.suggestionText}>
+                        {t.lang
+                          ? <><strong>{t.term}</strong> → {t.translation}<span className="muted"> · {langLabel(t.lang)}</span></>
+                          : <>«{t.variants?.join('», «')}» → <strong>{t.term}</strong><span className="muted"> · transcripción</span></>}
+                      </span>
+                      <button className="btn btn-quiet" disabled={forgetting !== null} aria-busy={forgetting === key || undefined} onClick={() => void forget(t)}>
+                        Olvidar
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </>
+        )}
       </main>
     </div>
   )

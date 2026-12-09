@@ -16,6 +16,8 @@ import {
   correctionsLike,
   finalSubs,
   formatSubs,
+  learnedGlossary,
+  mergeGlossaries,
   parseContent,
   qcFor,
   recall,
@@ -26,6 +28,7 @@ import {
   sourceKey,
   transcriptDocx,
   transcriptText,
+  type LearnedTerm,
 } from '@/lib/subtitles'
 import type { Playback } from '@/types/media'
 import type { Subtitle } from '@/types/subtitle'
@@ -135,7 +138,9 @@ export function useTranslate() {
     // shortcut: a track whose every line is remembered is translated without a
     // request, so a never-billed import identical to earlier work costs no
     // minutes — vanishingly rare; bill it here if it ever is not.
-    const memory = await remembered(projectId, lang)
+    const { memory, learned } = await remembered(projectId, lang)
+    // Typed terms first: they win any term the project only learned.
+    const terms = mergeGlossaries(glossary, learnedGlossary(learned, lang))
     for (const s of subtitles) {
       const text = recall(memory, s.text)
       if (text !== undefined) translated.set(s.index, { ...s, text, machine: text, sourceKey: sourceKey(s.text) })
@@ -180,7 +185,7 @@ export function useTranslate() {
             // the server translates (and charges by) this sequence's saved lines.
             sequenceId,
             // Sent with every batch: each request is its own conversation.
-            glossary,
+            glossary: terms,
             corrections: like(batch.map(s => s.text)),
             // The previous batch's lines, not saved yet: a sentence cut at the
             // boundary has to continue the way its first half was translated.
@@ -240,13 +245,16 @@ export function useTranslate() {
 
 /**
  * What the team corrected into `lang`, in this project or another of the
- * client's. Empty without a project, or if it cannot be read: the job runs as
- * it always did.
+ * client's, and the terms the project learned from its corrections. Without a
+ * language, only the terms. Empty without a project, or if it cannot be read:
+ * the job runs as it always did.
  */
-async function remembered(projectId: string | null, lang: string): Promise<Record<string, string>> {
-  if (!projectId) return {}
-  const r = await api<{ memory?: Record<string, string> }>(`/api/projects/${projectId}/memory?lang=${encodeURIComponent(lang)}`)
-  return r.ok ? r.json.memory ?? {} : {}
+async function remembered(projectId: string | null, lang = ''): Promise<{ memory: Record<string, string>; learned: LearnedTerm[] }> {
+  if (!projectId) return { memory: {}, learned: [] }
+  const r = await api<{ memory?: Record<string, string>; learned?: LearnedTerm[] }>(
+    `/api/projects/${projectId}/memory${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`,
+  )
+  return r.ok ? { memory: r.json.memory ?? {}, learned: r.json.learned ?? [] } : { memory: {}, learned: [] }
 }
 
 /* ── Regenerar ──────────────────────────────────────────────────────────── */
@@ -282,7 +290,9 @@ export function useRegenerate() {
     const fresh = new Map<string, Pick<Subtitle, 'index' | 'text' | 'machine' | 'sourceKey'>[]>()
     let finished = 0
     for (const { lang, indexes } of todo) {
-      const like = correctionsLike(await remembered(projectId, lang))
+      const { memory, learned } = await remembered(projectId, lang)
+      const like = correctionsLike(memory)
+      const terms = mergeGlossaries(glossary, learnedGlossary(learned, lang))
       // A blank original has nothing to translate; the server would answer it with nothing.
       const cues = [...new Set(indexes)].sort((a, b) => a - b).map(i => bySource.get(i)).filter((c): c is Subtitle => !!c?.text.trim())
       const out: Pick<Subtitle, 'index' | 'text' | 'machine' | 'sourceKey'>[] = []
@@ -300,7 +310,7 @@ export function useRegenerate() {
               sourceLang: srcLang,
               ...settings,
               sequenceId,
-              glossary,
+              glossary: terms,
               corrections: like(batch.map(s => s.text)),
             }),
           })
@@ -347,7 +357,7 @@ export function useTranscribe() {
    * and is asked for one. The language is the sequence's own, when it has one.
    */
   async function start() {
-    const { settings, srcLang, playback, setTranscribeJob, setMediaId, loadSubtitles, setSrcLang, epoch } = useSubtitleStore.getState()
+    const { settings, srcLang, playback, projectId, setTranscribeJob, setMediaId, loadSubtitles, setSrcLang, epoch } = useSubtitleStore.getState()
     const elsewhere = 'Se abrió otra secuencia; la transcripción no se aplicó a esta.'
     const glossary = termsInForce(useSubtitleStore.getState())
     const file = playback?.file
@@ -392,7 +402,9 @@ export function useTranscribe() {
           language: resolveLanguage(srcLang)?.code,
           // The cues are cut to these, and SDH asks for the sounds and the speakers.
           ...settings,
-          glossary,
+          // The names the project learned after the typed terms, not merged:
+          // a learned misspelling of a typed name still has to be respelled.
+          glossary: [...glossary, ...learnedGlossary((await remembered(projectId)).learned)],
         }),
       })
 

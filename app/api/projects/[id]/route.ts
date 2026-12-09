@@ -4,7 +4,7 @@ import type { GlossaryEntry } from '@/lib/ai/prompt'
 import { authErrorResponse, requireOrgContext } from '@/lib/auth/session'
 import { isUuid } from '@/lib/db/client'
 import { getClient } from '@/lib/db/clients'
-import { getProject, updateProject } from '@/lib/db/projects'
+import { forgetLearned, getProject, updateProject } from '@/lib/db/projects'
 import { listSequences } from '@/lib/db/sequences'
 import { eraseProject } from '@/lib/erasure'
 import { addVariant } from '@/lib/subtitles'
@@ -52,6 +52,17 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
   const { id } = await params
   const body = await req.json().catch(() => null)
+
+  // A learned term taken back, on its own: the column is otherwise the server's.
+  if (body?.forgetLearned !== undefined) {
+    const key = body.forgetLearned
+    if (!isUuid(id) || typeof key !== 'string' || !key || key.length > MAX_NAME * 2 + 1) {
+      return NextResponse.json({ error: 'forgetLearned is malformed' }, { status: 400 })
+    }
+    const learned = await forgetLearned(ctx.orgId, id, key)
+    if (!learned) return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+    return NextResponse.json({ learned })
+  }
 
   let name: string | undefined
   if (body?.name !== undefined) {

@@ -282,6 +282,12 @@ export async function updateSequence(
      * like a restore's: whoever saved did not write them.
      */
     replaced?: boolean
+    /**
+     * Handed the track before and after a save that wrote cues, once it has
+     * committed, with the project it is in. Not for a restore or an imported
+     * file: nobody here wrote those lines, so there is nothing to learn from them.
+     */
+    onCues?: (before: SequenceCues, after: SequenceCues, projectId: string) => void
   } = {},
 ): Promise<SequenceRow | null> {
   const write = async (run: typeof query): Promise<SequenceRow | null> => {
@@ -356,10 +362,11 @@ export async function updateSequence(
   //
   // The version is recorded in the same transaction for the same reason: a
   // history that can miss the save it describes is not a history.
-  return transaction(async run => {
+  // Cast, not annotated: assigned inside the callback, so TypeScript would read it as null below.
+  let old = null as SequenceCues | null
+  const saved = await transaction(async run => {
     // The track as it was, read under lock: who wrote each line is worked out
     // from what this save changed in it.
-    let old: SequenceCues | null = null
     if (patch.data !== undefined) {
       const [row] = await run<{ subtitles: unknown; translations: unknown }>(
         `select data->'subtitles' as subtitles, data->'translations' as translations
@@ -386,6 +393,10 @@ export async function updateSequence(
     }
     return sequence
   })
+  if (saved && old && patch.data !== undefined && !opts.restore && !opts.replaced) {
+    opts.onCues?.(old, readCues(patch.data), saved.project_id)
+  }
+  return saved
 }
 
 /**

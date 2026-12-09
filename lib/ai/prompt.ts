@@ -9,6 +9,11 @@ export interface GlossaryEntry {
    * Respelled to the term after transcribing; never shown to a model.
    */
   variants?: string[]
+  /**
+   * Learned from the team's corrections rather than typed (lib/subtitles/learned.ts).
+   * Asked for less firmly, and below everything typed: an inference, not a decision.
+   */
+  learned?: boolean
 }
 
 export interface TranslationRequest {
@@ -164,18 +169,31 @@ function correctionExamples(pairs: TranslationRequest['corrections']): string[] 
 function glossaryRules(entries: GlossaryEntry[] = []): string[] {
   const used = entries
     .slice(0, MAX_GLOSSARY_ENTRIES)
-    .map(g => ({ term: clean(g?.term), translation: clean(g?.translation) }))
+    .map(g => ({ term: clean(g?.term), translation: clean(g?.translation), learned: g?.learned === true }))
     .filter(g => g.term)
+  const typed = used.filter(g => !g.learned)
+  // Only a learned rendering means anything: one with no translation would say "keep it" on a guess.
+  const learned = used.filter(g => g.learned && g.translation)
 
-  if (!used.length) return []
   return [
-    'GLOSSARY (overrides every rule above — apply exactly):',
-    ...used.map(g =>
-      g.translation
-        ? `• "${g.term}" must be translated as "${g.translation}"`
-        : `• "${g.term}" must be kept unchanged, exactly as written`,
-    ),
-    '',
+    ...(typed.length
+      ? [
+          'GLOSSARY (overrides every rule above — apply exactly):',
+          ...typed.map(g =>
+            g.translation
+              ? `• "${g.term}" must be translated as "${g.translation}"`
+              : `• "${g.term}" must be kept unchanged, exactly as written`,
+          ),
+          '',
+        ]
+      : []),
+    ...(learned.length
+      ? [
+          "HOW THIS PROJECT'S TRANSLATORS RENDER THESE TERMS (learned from their corrections — use them unless the line clearly means something else):",
+          ...learned.map(g => `• "${g.term}" → "${g.translation}"`),
+          '',
+        ]
+      : []),
   ]
 }
 

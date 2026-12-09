@@ -75,10 +75,10 @@ export async function POST(req: NextRequest) {
   const settings = readSettings(body)
 
   // The project's terms, its client's and the organisation's, as the editor
-  // holds them, unsaved edits included — the same list the translation is
-  // sent. It steers what Scribe hears, and its variants respell what Scribe
-  // still gets wrong.
-  const glossary = parseGlossary(body?.glossary, MAX_GLOSSARY * 3)
+  // holds them, unsaved edits included, and the names the project learned
+  // from its corrections. It steers what Scribe hears, and its variants
+  // respell what Scribe still gets wrong.
+  const glossary = parseGlossary(body?.glossary, MAX_GLOSSARY * 4)
   if (!glossary) {
     return NextResponse.json({ error: 'glossary is malformed' }, { status: 400 })
   }

@@ -79,6 +79,21 @@ describe('buildTranslationPrompt', () => {
     assert.doesNotMatch(p, /"" must be/)
   })
 
+  it('asks for learned terms less firmly than typed ones, and never to keep a term on a guess', () => {
+    const p = buildTranslationPrompt({
+      ...base,
+      glossary: [
+        { term: 'Hacienda', translation: 'Tax Office' },
+        { term: 'finca', translation: 'estate', learned: true },
+        { term: 'Viña Real', learned: true },
+      ],
+    })
+    assert.match(p, /"Hacienda" must be translated as "Tax Office"/)
+    assert.match(p, /learned from their corrections[^\n]*\n• "finca" → "estate"/)
+    assert.doesNotMatch(p, /"finca" must be/)
+    assert.doesNotMatch(p, /Viña Real/)
+  })
+
   it('bounds the glossary, which is the one field the caller writes freely', () => {
     const p = buildTranslationPrompt({
       ...base,

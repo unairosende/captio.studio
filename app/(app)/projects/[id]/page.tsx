@@ -4,10 +4,10 @@ import { requireOrgContext } from '@/lib/auth/session'
 import { getClient, listClients } from '@/lib/db/clients'
 import { getOrgGlossary } from '@/lib/db/org-glossary'
 import { getOrganization } from '@/lib/db/organizations'
-import { getProject } from '@/lib/db/projects'
+import { getLearned, getProject } from '@/lib/db/projects'
 import { listLinks } from '@/lib/db/review-links'
 import { listRelatedTracks, listSequences } from '@/lib/db/sequences'
-import { mergeGlossaries, readCues, suggestVariants } from '@/lib/subtitles'
+import { learnedGlossary, mergeGlossaries, readCues, suggestVariants } from '@/lib/subtitles'
 
 import ProjectClient from './ProjectClient'
 
@@ -28,13 +28,14 @@ interface Props {
 export default async function ProjectPage({ params }: Props) {
   const [{ orgId, userId, role }, { id }] = await Promise.all([requireOrgContext(), params])
 
-  const [project, sequences, links, clients, org, orgGlossary] = await Promise.all([
+  const [project, sequences, links, clients, org, orgGlossary, learned] = await Promise.all([
     getProject(orgId, id),
     listSequences(orgId, id),
     listLinks(orgId, id),
     listClients(orgId),
     getOrganization(orgId),
     getOrgGlossary(orgId),
+    getLearned(orgId, id),
   ])
 
   if (!project) notFound()
@@ -45,10 +46,11 @@ export default async function ProjectPage({ params }: Props) {
   ])
 
   // The corrections the team keeps making to transcriptions, here and in the
-  // client's other projects, measured against every term already in force.
+  // client's other projects, measured against every term already in force —
+  // the names the project learned by itself included.
   const suggestions = suggestVariants(
     tracks.flatMap(t => readCues(t.data).subtitles),
-    mergeGlossaries(project.glossary, client?.glossary, orgGlossary),
+    [...mergeGlossaries(project.glossary, client?.glossary, orgGlossary), ...learnedGlossary(learned)],
     project.dismissed_variants,
   ).slice(0, MAX_SUGGESTIONS)
 
@@ -62,6 +64,7 @@ export default async function ProjectPage({ params }: Props) {
       client={client && { id: client.id, name: client.name, glossary: client.glossary }}
       org={{ name: org?.name ?? 'la organización', glossary: orgGlossary }}
       suggestions={suggestions}
+      learned={learned}
     />
   )
 }
