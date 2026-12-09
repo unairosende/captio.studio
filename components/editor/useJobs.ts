@@ -29,13 +29,14 @@ import {
   sameWords,
   sheetRows,
   slugify,
+  recut,
   sourceKey,
   textWords,
   transcriptDocx,
   transcriptText,
   type LearnedTerm,
 } from '@/lib/subtitles'
-import type { TextEdit } from '@/lib/subtitles'
+import type { TextEdit, TimedWord } from '@/lib/subtitles'
 import type { CueAuthor } from '@/types/comment'
 import type { Playback } from '@/types/media'
 import type { Subtitle } from '@/types/subtitle'
@@ -472,31 +473,7 @@ export function useTranscribe() {
     setTranscribeJob({ running: true, progress: 30, message: 'Preparando el archivo…', error: null })
 
     try {
-      const isVideo = playback.contentType.startsWith('video/')
-
-      // Whole, so it plays back from the bucket later — unless it is a master
-      // that would not fit, in which case the audio alone goes, as it always
-      // did, and playback stays local to this session.
-      let upload: Blob = file
-      let uploadName = file.name
-      let uploadType = playback.contentType
-      if (file.size > MAX_UPLOAD_BYTES) {
-        setTranscribeJob({ message: 'Demasiado grande para subir entero — extrayendo el audio…', progress: 40 })
-        // Decoded again rather than held since loading: a feature's samples
-        // kept in memory for a transcription nobody may ask for is the wrong
-        // way round, and only a master this size needs them twice.
-        const decoded = await decodeAudio(file)
-        if (!decoded) throw new Error('El archivo pasa de 1 GB y no se pudo extraer el audio para subirlo')
-        upload = new Blob([audioBufferToWav(decoded.buffer)], { type: 'audio/wav' })
-        uploadName = file.name.replace(/\.[^.]+$/, '.wav')
-        uploadType = 'audio/wav'
-      }
-
-      setTranscribeJob({ message: isVideo && upload === file ? 'Subiendo el vídeo…' : 'Subiendo el audio…', progress: 55 })
-
-      // Remembered rather than used and forgotten: the save attaches it to the
-      // sequence, and a translation names it as the material it belongs to.
-      const mediaId = await uploadMedia(upload, uploadName, uploadType, playback)
+      const mediaId = await sendForTranscription(file, playback, (message, progress) => setTranscribeJob({ message, progress }))
       if (reopened(epoch)) throw new Error(elsewhere)
       setMediaId(mediaId)
 
@@ -713,6 +690,111 @@ async function cleanUp(
     now.setCues('source', fresh)
   }
   return `Claude corrigió ${fresh.length}${whole}`
+}
+
+/**
+ * The file in the viewer up to the bucket, to be transcribed from there.
+ *
+ * Whole, so it plays back from the bucket later — unless it is a master that
+ * would not fit, in which case the audio alone goes, as it always did, and
+ * playback stays local to this session. Remembered rather than used and
+ * forgotten: the save attaches it to the sequence, and a translation names it
+ * as the material it belongs to.
+ */
+async function sendForTranscription(file: File, playback: Playback, say: (message: string, progress: number) => void): Promise<string> {
+  const isVideo = playback.contentType.startsWith('video/')
+  let upload: Blob = file
+  let uploadName = file.name
+  let uploadType = playback.contentType
+  if (file.size > MAX_UPLOAD_BYTES) {
+    say('Demasiado grande para subir entero — extrayendo el audio…', 40)
+    // Decoded again rather than held since loading: a feature's samples
+    // kept in memory for a transcription nobody may ask for is the wrong
+    // way round, and only a master this size needs them twice.
+    const decoded = await decodeAudio(file)
+    if (!decoded) throw new Error('El archivo pasa de 1 GB y no se pudo extraer el audio para subirlo')
+    upload = new Blob([audioBufferToWav(decoded.buffer)], { type: 'audio/wav' })
+    uploadName = file.name.replace(/\.[^.]+$/, '.wav')
+    uploadType = 'audio/wav'
+  }
+  say(isVideo && upload === file ? 'Subiendo el vídeo…' : 'Subiendo el audio…', 55)
+  return uploadMedia(upload, uploadName, uploadType, playback)
+}
+
+/* ── Cuadrar con un montaje nuevo ───────────────────────────────────────── */
+
+/** Below this share of their words found in the new cut, the cues are not what it says, and nothing moves. */
+const MIN_RECUT_AGREEMENT = 0.3
+
+/** How the carrying-over of a track to a new cut is going, or how it went. */
+export interface RecutJob {
+  running: boolean
+  text: string
+  failed?: boolean
+  /** Cues the new cut does not say, by their number now. */
+  missing?: number[]
+}
+
+/**
+ * The cues carried over to the cut now in the viewer, while work goes on.
+ *
+ * The new cut is transcribed only for its words and their times — the cues
+ * stay as they are, and each moves by however far its words moved
+ * (lib/subtitles/recut.ts). It is read against the track as it is when the
+ * words come back, not as it was when this started, so lines edited meanwhile
+ * keep their edit and split cues are not misplaced. One undo step takes it
+ * all back. Billed as the new cut's transcription: once for that material.
+ */
+export function useRecut() {
+  const spent = useSpent()
+  const [job, setJob] = useState<RecutJob | null>(null)
+
+  async function start() {
+    const { playback, mediaId, srcLang, settings, epoch } = useSubtitleStore.getState()
+    const say = (text: string) => setJob({ running: true, text: `Cuadrando · ${text}` })
+    try {
+      say('preparando el vídeo…')
+      const id = playback?.file ? await sendForTranscription(playback.file, playback, m => say(m.toLowerCase())) : mediaId
+      if (!id || !playback) throw new Error('Este vídeo no está guardado con la secuencia: cárgalo otra vez para cuadrar.')
+      if (reopened(epoch)) return setJob(null)
+      if (playback.file) useSubtitleStore.getState().setMediaId(id)
+
+      say('escuchando el montaje nuevo…')
+      const data = await must('/api/transcribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mediaId: id, language: resolveLanguage(srcLang)?.code, ...settings, words: true }),
+      })
+      spent()
+      const now = useSubtitleStore.getState()
+      // Still this material: another file loaded meanwhile is not what was heard.
+      const same = playback.file ? now.playback?.file === playback.file : now.mediaId === id
+      if (reopened(epoch) || !same) return setJob(null)
+
+      const heard = (data.words as TimedWord[] | undefined) ?? []
+      const r = recut(now.subtitles, heard, { duration: playback.durationSeconds ?? undefined })
+      if (r.matched < r.total * MIN_RECUT_AGREEMENT) {
+        throw new Error('Los subtítulos no se parecen a lo que se oye en este vídeo: no se ha movido nada. ¿Está el original en otro idioma?')
+      }
+      const before = new Map(now.subtitles.map(c => [c.index, c]))
+      const moved = [...r.times].filter(([n, t]) => before.get(n)?.start !== t.start || before.get(n)?.end !== t.end).length
+      now.pushUndo()
+      now.retimeMany(r.times)
+      const renumber = now.reorderByTime()
+      const missing = r.missing.map(n => renumber?.get(n) ?? n).sort((a, b) => a - b)
+      setJob({
+        running: false,
+        text: moved
+          ? `${moved} cues cuadrados con el montaje nuevo${missing.length ? ` · ${missing.length} no se oyen en él` : ''}. Ctrl+Z lo deshace.`
+          : 'Los cues ya estaban cuadrados con este montaje.',
+        missing,
+      })
+    } catch (err) {
+      setJob({ running: false, failed: true, text: err instanceof Error ? err.message : 'No se pudo cuadrar.' })
+    }
+  }
+
+  return { job, start, close: () => setJob(null) }
 }
 
 /**

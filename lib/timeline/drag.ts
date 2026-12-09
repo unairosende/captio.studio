@@ -141,3 +141,43 @@ export function moveWhole(
 
   return { start: secToSrt(at, fps), end: secToSrt(at + length, fps) }
 }
+
+/**
+ * Slide several cues by `delta` seconds as one: a scene put where the new cut
+ * plays it.
+ *
+ * Free over the cues around them, unlike one cue's drag: a block is moved to
+ * where another scene still sits, and that one is moved next. Overlap on the
+ * way is shown by the quality checks; the order is put right on drop
+ * (reorderByTime). Only the film's ends stop it, the block keeping its shape.
+ */
+export function moveBlock(
+  cues: Subtitle[],
+  block: ReadonlySet<number>,
+  delta: number,
+  options: { fps?: number; duration?: number } = {},
+): Map<number, Retimed> {
+  const fps = options.fps ?? DEFAULT_FPS
+  const picked = cues.filter(c => block.has(c.index))
+  const out = new Map<number, Retimed>()
+  if (!picked.length) return out
+  const first = Math.min(...picked.map(c => srtToSec(c.start)))
+  const last = Math.max(...picked.map(c => srtToSec(c.end)))
+  const by = Math.max(-first, Math.min((options.duration ?? Number.POSITIVE_INFINITY) - last, delta))
+  for (const c of picked) {
+    out.set(c.index, { start: secToSrt(srtToSec(c.start) + by, fps), end: secToSrt(srtToSec(c.end) + by, fps) })
+  }
+  return out
+}
+
+/** The cues from one to the other, both included, whichever comes first: a shift-click's range. */
+export function cuesBetween(cues: Subtitle[], a: number, b: number): number[] {
+  const [lo, hi] = a < b ? [a, b] : [b, a]
+  return cues.filter(c => c.index >= lo && c.index <= hi).map(c => c.index)
+}
+
+/** The cues any part of which plays between two moments: what a box drawn over the wave takes in. */
+export function cuesWithin(cues: Subtitle[], from: number, to: number): number[] {
+  const [lo, hi] = from < to ? [from, to] : [to, from]
+  return cues.filter(c => srtToSec(c.end) > lo && srtToSec(c.start) < hi).map(c => c.index)
+}

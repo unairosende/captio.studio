@@ -13,13 +13,13 @@ import {
 import { createPortal } from 'react-dom'
 
 import { PanelBottomIcon } from '@/components/editor/icons'
-import { uploadMedia, usePortalImport } from '@/components/editor/useJobs'
+import { type RecutJob, uploadMedia, usePortalImport, useRecut } from '@/components/editor/useJobs'
 import Caption from '@/components/video/Caption'
 import { api } from '@/lib/api'
 import { decodeAudio, mediaType } from '@/lib/audio/decode'
 import { packPeaks, peakBetween } from '@/lib/audio/peaks'
 import { DEFAULT_FPS, cueAt, srtToSec } from '@/lib/subtitles'
-import { type Grab, hitTest, moveEdge, moveWhole } from '@/lib/timeline/drag'
+import { type Grab, cuesBetween, cuesWithin, hitTest, moveBlock, moveEdge, moveWhole } from '@/lib/timeline/drag'
 import { publishLoad, publishPlayhead, publishSeek } from '@/lib/timeline/playhead'
 import { clockLabel, rulerLabel, tickEvery } from '@/lib/timeline/ruler'
 import {
@@ -229,6 +229,9 @@ function roundRect(
 /** Where the cue blocks live, for deciding what a pointer grabbed. */
 const BAND = { top: RULER_H, height: BLOCK_H }
 
+/** The palette's name for carrying the cues over to the cut in the viewer. */
+const RECUT = 'Cuadrar los subtítulos con este vídeo'
+
 /**
  * What a press on the timeline is, decided by where it lands and whether it
  * moves.
@@ -257,6 +260,10 @@ type Press =
       track: Subtitle[]
       moved: boolean
     }
+  /** A cue of a picked block, dragged with the rest of it. */
+  | { kind: 'block'; x: number; from: number; track: Subtitle[]; index: number; moved: boolean }
+  /** Shift and a drag over the wave: a box, picking what it touches. */
+  | { kind: 'marquee'; x: number; from: number; moved: boolean }
 
 /**
  * Remounted on new material, so every piece of state — duration, zoom, the
@@ -293,8 +300,35 @@ export default function Timeline({ screen, portal }: { screen: HTMLElement | nul
     }
   }
 
+  // A new cut over cues timed against another: carried over at once when
+  // asked (Frame.io's «Cambiar y cuadrar»), offered otherwise.
+  const recut = useRecut()
+  const [offered, setOffered] = useState<File | null>(null)
+  function loaded(file: File, playing: Playback, replaced: 'recut' | 'offer' | null) {
+    void keep(file, playing)
+    setOffered(replaced === 'offer' ? file : null)
+    if (replaced === 'recut') void recut.start()
+  }
+
   const kept = keeping && keeping.file === playback?.file ? keeping : null
-  return <Track key={playback?.url ?? ''} playback={playback} screen={screen} portal={portal} keeping={kept} onLoad={keep} />
+  return (
+    <Track key={playback?.url ?? ''} playback={playback} screen={screen} portal={portal} keeping={kept} onLoad={loaded}
+      recut={{
+        job: recut.job,
+        offered: Boolean(offered && offered === playback?.file),
+        start: () => { setOffered(null); void recut.start() },
+        close: () => { setOffered(null); recut.close() },
+      }} />
+  )
+}
+
+/** The carrying-over of the cues to a new cut, as the track shows and starts it. */
+interface RecutControl {
+  job: RecutJob | null
+  /** A new file replaced the one the cues were timed against, and nobody has said whether to cuadrar. */
+  offered: boolean
+  start: () => void
+  close: () => void
 }
 
 /**
@@ -312,16 +346,23 @@ interface Keeping {
   failed?: boolean
 }
 
-function Track({ playback, screen, portal, keeping, onLoad }: {
+function Track({ playback, screen, portal, keeping, onLoad, recut }: {
   playback: Playback | null
   screen: HTMLElement | null
   /** Keweke's portal, when this organisation has it: another way in for the video. */
   portal: string | null
   keeping: Keeping | null
-  onLoad: (file: File, loaded: Playback) => void
+  /** `replaced` when it took the place of other material under cues: carry them over now, or offer to. */
+  onLoad: (file: File, loaded: Playback, replaced: 'recut' | 'offer' | null) => void
+  recut: RecutControl
 }) {
-  const { subtitles, translations, activeTab, retimeSubtitle, pushUndo, setPlayback, selected, select, settings, glossary, client, org } =
+  const { subtitles, translations, activeTab, retimeSubtitle, retimeMany, reorderByTime, pushUndo, setPlayback, selected, select, block, setBlock, settings, glossary, client, org } =
     useSubtitleStore()
+  const picked = useMemo(() => new Set(block), [block])
+  /** The box being drawn over the wave, in seconds. */
+  const marqueeRef = useRef<[number, number] | null>(null)
+  /** What was pressed for the file Frame.io is bringing: carry the cues over, or leave them be. */
+  const recutNext = useRef<'recut' | 'skip' | null>(null)
 
   const { height, folded } = parseLayout(useSyncExternalStore(subscribeLayout, readLayout, () => ''))
 
@@ -533,7 +574,7 @@ function Track({ playback, screen, portal, keeping, onLoad }: {
       ctx.fill()
       // The table's selection, outlined in ink: neutral, so it can never be
       // read as one of the quality colours that fill the block.
-      if (cue.index === selected) {
+      if (cue.index === selected || picked.has(cue.index)) {
         ctx.strokeStyle = p.playhead
         ctx.lineWidth = 1.5
         ctx.stroke()
@@ -558,6 +599,17 @@ function Track({ playback, screen, portal, keeping, onLoad }: {
         ctx.restore()
       }
     })
+
+    // ── The box being drawn to pick cues ──
+    const box = marqueeRef.current
+    if (box) {
+      const bx = toPx(Math.min(...box))
+      ctx.save()
+      ctx.globalAlpha = 0.12
+      ctx.fillStyle = p.playhead
+      ctx.fillRect(bx, RULER_H, toPx(Math.max(...box)) - bx, BLOCK_H)
+      ctx.restore()
+    }
 
     // ── Where a click would land ──
     const ghost = hoverRef.current
@@ -588,7 +640,7 @@ function Track({ playback, screen, portal, keeping, onLoad }: {
       ctx.closePath()
       ctx.fill()
     }
-  }, [cues, spans, currentView, duration, height, quality, selected])
+  }, [cues, spans, currentView, duration, height, quality, selected, picked])
 
   // Redraw when the cues, the tab, the zoom, the available width or the theme
   // change. A theme switch drops the cached palette and draws: the attribute
@@ -980,6 +1032,12 @@ function Track({ playback, screen, portal, keeping, onLoad }: {
     setLink(null)
     setReplacing(false)
   }
+  /** The cut Frame.io offers, and what to do with the cues under it. Read by load before it awaits anything; a failed download leaves nothing behind. */
+  async function bringAnd(then: 'recut' | 'skip') {
+    recutNext.current = then
+    await bring(frameio.offer!)
+    recutNext.current = null
+  }
   const bringLink = () => {
     const item = linkedImport(link ?? '')
     if (!item) return frameio.setError('Pega un enlace de Frame.io: empieza por https:// y es de frame.io.')
@@ -1048,6 +1106,10 @@ function Track({ playback, screen, portal, keeping, onLoad }: {
    * goes along, for Transcribir to send as it is.
    */
   async function load(file: File) {
+    const was = useSubtitleStore.getState()
+    const next = recutNext.current
+    recutNext.current = null
+    const replaced = was.playback && was.subtitles.length && next !== 'skip' ? (next ?? 'offer') : null
     setLoading(true)
     const decoded = await decodeAudio(file)
     const loaded = {
@@ -1060,10 +1122,18 @@ function Track({ playback, screen, portal, keeping, onLoad }: {
     }
     setPlayback(loaded)
     setLoading(false)
-    onLoad(file, loaded)
+    onLoad(file, loaded, replaced)
   }
 
   useEffect(() => () => cancelAnimationFrame(frameRef.current), [])
+
+  // Esc lets go of a picked block.
+  useEffect(() => {
+    if (!block.length) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setBlock([]) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [block, setBlock])
 
   // A file dropped on the empty editor comes here, to the same load as the bar's button.
   useEffect(() => {
@@ -1116,14 +1186,48 @@ function Track({ playback, screen, portal, keeping, onLoad }: {
       {/* Picked for this sequence at /importar: a newer cut, to take the place of the one playing. */}
       {frameio.chosen && frameio.offer && (
         <div className={s.swap}>
-          <span>Vídeo de Frame.io elegido para esta secuencia: <strong>{frameio.offer.name}</strong>. Los cues no se mueven: si el montaje ha cambiado, cuadra los tiempos.</span>
+          <span>
+            Vídeo de Frame.io elegido para esta secuencia: <strong>{frameio.offer.name}</strong>.
+            {cues.length > 0 && ' Al cambiarlo, los subtítulos se cuadran solos con el montaje nuevo mientras sigues trabajando.'}
+          </span>
           <div className={s.idleActions}>
-            <button className="btn btn-primary" aria-busy={frameio.busy || undefined} disabled={frameio.busy}
-              onClick={() => void frameio.bring(frameio.offer!)}>Cambiar a este vídeo</button>
+            {cues.length > 0 && (
+              <button className="btn btn-primary" aria-busy={frameio.busy || undefined} disabled={frameio.busy}
+                onClick={() => void bringAnd('recut')}>Cambiar y cuadrar</button>
+            )}
+            <button className={cues.length > 0 ? 'btn' : 'btn btn-primary'} aria-busy={(!cues.length && frameio.busy) || undefined} disabled={frameio.busy}
+              onClick={() => void bringAnd('skip')}>{cues.length > 0 ? 'Solo cambiar el vídeo' : 'Cambiar a este vídeo'}</button>
             <button className="btn btn-quiet" disabled={frameio.busy} onClick={() => { frameio.setError(null); dropImport() }}>Descartar</button>
           </div>
           {fetching}
         </div>
+      )}
+      {/* A new cut under cues timed against the old one: offered, going, or how it went. */}
+      {(recut.offered || recut.job) && (
+        <div className={s.swap}>
+          {recut.job?.running ? (
+            <span role="status">{recut.job.text}</span>
+          ) : recut.job ? (
+            <span className={recut.job.failed ? 'err' : undefined} role={recut.job.failed ? 'alert' : 'status'}>{recut.job.text}</span>
+          ) : (
+            <span>Vídeo nuevo. Si el montaje ha cambiado, los subtítulos siguen con los tiempos del anterior.</span>
+          )}
+          {!recut.job?.running && (
+            <div className={s.idleActions}>
+              {!recut.job && <button className="btn btn-primary" data-cmd={RECUT} onClick={recut.start}>Cuadrar los subtítulos</button>}
+              {!!recut.job?.missing?.length && (
+                <button className="btn" onClick={() => { setBlock(recut.job!.missing!); reveal(recut.job!.missing![0], 'jump') }}>
+                  Ver los que no se oyen
+                </button>
+              )}
+              <button className="btn btn-quiet" onClick={recut.close}>{recut.job ? 'Cerrar' : 'No hace falta'}</button>
+            </div>
+          )}
+        </div>
+      )}
+      {/* For the palette, whenever there is something to cuadrar and nothing on screen offers it. */}
+      {!recut.offered && !recut.job?.running && cues.length > 0 && (
+        <span hidden><button data-cmd={RECUT} onClick={recut.start} /></span>
       )}
       <div className={`picture ${s.screen}`}>
         <video
@@ -1303,9 +1407,28 @@ function Track({ playback, screen, portal, keeping, onLoad }: {
             return
           }
           const grab = hitTest(cues, x, y, e.currentTarget.clientWidth, currentView(), BAND)
-          pressRef.current = grab
-            ? { kind: 'cue', grab, x, from: at, track: cues, moved: false }
-            : { kind: 'wave', x, left: e.currentTarget.scrollLeft, moved: false }
+          const index = grab ? cues[grab.index].index : null
+          // Picking: shift takes the range from the cue already chosen, ⌘ or
+          // Ctrl adds or drops one, shift over the wave draws a box.
+          if (index !== null && (e.shiftKey || e.metaKey || e.ctrlKey)) {
+            const from = block.at(-1) ?? selected
+            setBlock(
+              e.shiftKey && from !== null ? cuesBetween(cues, from, index)
+              : picked.has(index) ? block.filter(n => n !== index) : [...block, index],
+            )
+            pressRef.current = null
+            return
+          }
+          if (index === null && e.shiftKey) {
+            pressRef.current = { kind: 'marquee', x, from: at, moved: false }
+            return
+          }
+          pressRef.current =
+            grab && grab.edge === 'body' && picked.has(index!) && picked.size > 1
+              ? { kind: 'block', x, from: at, track: cues, index: index!, moved: false }
+              : grab
+                ? { kind: 'cue', grab, x, from: at, track: cues, moved: false }
+                : { kind: 'wave', x, left: e.currentTarget.scrollLeft, moved: false }
         }}
         onPointerMove={e => {
           if (!ready) return
@@ -1336,7 +1459,19 @@ function Track({ playback, screen, portal, keeping, onLoad }: {
             // Marked once, on the first real move rather than on the press or
             // on each retime: a press that never moves is a click, and undoing
             // a click — or one pointer move — is undoing nothing anyone did.
-            if (press.kind === 'cue') pushUndo()
+            if (press.kind === 'cue' || press.kind === 'block') pushUndo()
+          }
+
+          if (press.kind === 'marquee') {
+            marqueeRef.current = [press.from, at]
+            setBlock(cuesWithin(cues, press.from, at))
+            draw()
+            return
+          }
+          if (press.kind === 'block') {
+            el.style.cursor = 'grabbing'
+            retimeMany(moveBlock(press.track, picked, at - press.from, { duration }))
+            return
           }
 
           if (press.kind === 'wave') {
@@ -1361,14 +1496,25 @@ function Track({ playback, screen, portal, keeping, onLoad }: {
           const press = pressRef.current
           pressRef.current = null
           e.currentTarget.releasePointerCapture(e.pointerId)
+          if (press?.kind === 'marquee') {
+            marqueeRef.current = null
+            draw()
+          }
+          // A block put down past other cues: the order follows the time, in
+          // the same undo step as the move.
+          if (press?.kind === 'block' && press.moved) reorderByTime()
           if (!press || press.kind === 'ruler' || press.moved) return
           // A press that never moved: the playhead goes where it landed, and a
           // cue pressed becomes the editor's selection, its row brought into view.
           seek(pointerAt(e).at)
-          if (press.kind === 'cue') reveal(press.track[press.grab.index].index, 'jump')
+          if (press.kind === 'cue' || press.kind === 'block') {
+            setBlock([])
+            reveal(press.kind === 'cue' ? press.track[press.grab.index].index : press.index, 'jump')
+          }
         }}
         onPointerCancel={() => {
           pressRef.current = null
+          marqueeRef.current = null
         }}
         onPointerLeave={() => {
           hoverRef.current = null

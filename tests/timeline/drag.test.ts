@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 
 import { srtToSec } from '../../lib/subtitles/timecode.ts'
 import type { Subtitle } from '../../lib/subtitles/types.ts'
-import { hitTest, moveEdge, moveWhole } from '../../lib/timeline/drag.ts'
+import { cuesBetween, cuesWithin, hitTest, moveBlock, moveEdge, moveWhole } from '../../lib/timeline/drag.ts'
 
 /**
  * What a drag is allowed to produce.
@@ -139,5 +139,32 @@ describe('sliding a whole cue', () => {
 
     assert.equal(out?.start, '00:00:00,000')
     assert.equal(srtToSec(out!.end) - srtToSec(out!.start), 2)
+  })
+})
+
+describe('moving several cues as one', () => {
+  const four = [
+    cue(1, '00:00:01,000', '00:00:03,000'),
+    cue(2, '00:00:05,000', '00:00:07,000'),
+    cue(3, '00:00:08,000', '00:00:09,000'),
+    cue(4, '00:00:20,000', '00:00:22,000'),
+  ]
+  const at = (m: Map<number, { start: string }>) => [...m].map(([n, t]) => [n, srtToSec(t.start)])
+
+  it('slides past the cues around it, which a single cue may not', () => {
+    assert.deepEqual(at(moveBlock(four, new Set([2, 3]), 14)), [[2, 19], [3, 22]])
+  })
+
+  it('stops at the start of the film, keeping its shape', () => {
+    assert.deepEqual(at(moveBlock(four, new Set([2, 3]), -10)), [[2, 0], [3, 3]])
+  })
+
+  it('stops at the end of the film', () => {
+    assert.deepEqual(at(moveBlock(four, new Set([3, 4]), 10, { duration: 24 })), [[3, 10], [4, 22]])
+  })
+
+  it('picks a range either way round, and what a box over the wave touches', () => {
+    assert.deepEqual(cuesBetween(four, 3, 1), [1, 2, 3])
+    assert.deepEqual(cuesWithin(four, 6.5, 2.5), [1, 2])
   })
 })

@@ -95,6 +95,7 @@ function structural(
       Object.entries(s.translations).map(([lang, subs]) => [lang, apply(subs)]),
     ),
     backTranslations: {},
+    block: [],
     // Dropped for the same reason, and it is the sharper of the two: a note
     // reads "#41 inverts the meaning", and after a split #41 is a line nobody
     // reviewed. Wrong beside the right cue is worse than absent.
@@ -403,6 +404,13 @@ interface AppState {
    * snapshots: taking back an edit should not also move the selection.
    */
   selected: number | null
+  /**
+   * Cues picked together on the timeline, to be dragged as one. Cleared by
+   * anything that renumbers them other than their own reorder: a stale pick
+   * would drag lines nobody chose.
+   */
+  block: number[]
+  setBlock: (block: number[]) => void
   select: (index: number | null) => void
   setSettings: (patch: Partial<SequenceSettings>) => void
   setViewMode: (mode: ViewMode) => void
@@ -591,6 +599,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     anchorOps: [],
     renumbered: s.renumbered + 1,
     authors: [],
+    block: [],
     loads: s.loads + 1,
     dirty: true,
   })),
@@ -599,6 +608,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     subtitles: [],
     translations: {},
     authors: [],
+    block: [],
     backTranslations: {},
     reviewNotes: {},
     activeTab: 'source',
@@ -670,7 +680,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       // Taking back a split has to take back the renumbering with it, or the
       // comments stay one line below where they belong.
       ...(back
-        ? { comments: reanchor(s.comments, back), proposals: reanchor(s.proposals, back), authors: reanchor(s.authors, back), anchorOps: [...s.anchorOps, back], renumbered: s.renumbered + 1 }
+        ? { comments: reanchor(s.comments, back), proposals: reanchor(s.proposals, back), authors: reanchor(s.authors, back), anchorOps: [...s.anchorOps, back], renumbered: s.renumbered + 1, block: [] }
         : {}),
       // Undoing back to the saved state still counts as unsaved: the store
       // does not know which snapshot the database holds, and claiming "saved"
@@ -688,7 +698,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       future: s.future.slice(0, -1),
       past: [...s.past, { ...snapshot(s), edit: next.edit }],
       ...(again
-        ? { comments: reanchor(s.comments, again), proposals: reanchor(s.proposals, again), authors: reanchor(s.authors, again), anchorOps: [...s.anchorOps, again], renumbered: s.renumbered + 1 }
+        ? { comments: reanchor(s.comments, again), proposals: reanchor(s.proposals, again), authors: reanchor(s.authors, again), anchorOps: [...s.anchorOps, again], renumbered: s.renumbered + 1, block: [] }
         : {}),
       dirty: true,
     }
@@ -766,6 +776,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       anchorOps: [...s.anchorOps, edit.op],
       renumbered: s.renumbered + 1,
       selected: s.selected === null ? null : followAnchor(edit.op, s.selected),
+      block: s.block.map(n => renumber.get(n) ?? n),
     }))
     return renumber
   },
@@ -839,6 +850,8 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
   switchToTab: tab => set({ activeTab: tab }),
   selected: null,
   select: index => set({ selected: index }),
+  block: [],
+  setBlock: block => set({ block }),
   // Part of the work, so unsaved once there is work to save; before the first
   // cue there is nothing to save them with yet.
   setSettings: patch => set(s => ({ settings: { ...s.settings, ...patch }, dirty: s.dirty || s.subtitles.length > 0 })),
