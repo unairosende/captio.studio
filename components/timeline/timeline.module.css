@@ -34,3 +34,11 @@
 /* A newer cut picked for this sequence, offered above the one playing. */
 .swap { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-bottom: 1px solid var(--line); font-size: var(--fs-sm); color: var(--ink-2); }
 .swap .idleActions { justify-content: start; }
+
+/* «Sustituir» con algo en el visor: las mismas vías que el visor vacío, sobre la barra. */
+.replace { position: relative; }
+.replaceMenu { position: absolute; bottom: calc(100% + 6px); right: 0; z-index: 30; width: min(340px, 90vw); }
+.replaceMenu > p { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); color: var(--ink-3); }
+.replaceMenu > p[role="status"] { color: var(--ink-2); }
+.replaceMenu > p:global(.err) { color: var(--danger); }
+.replaceMenu .idleLink { max-width: none; padding: var(--sp-1) var(--sp-2); }

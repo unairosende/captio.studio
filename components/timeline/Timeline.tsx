@@ -29,7 +29,7 @@ import {
   speedLabel,
 } from '@/lib/timeline/transport'
 import { anchoredStart, clampZoom, scrollToShow, visibleWindow, wheelZoom } from '@/lib/timeline/view'
-import { dropImport, linkedImport } from '@/lib/portalImport'
+import { dropImport, linkedImport, readImportHash, type PortalImport } from '@/lib/portalImport'
 import { MAX_UPLOAD_BYTES } from '@/lib/upload'
 import { qualityOf, useSubtitleStore } from '@/store/useSubtitleStore'
 import type { Playback } from '@/types/media'
@@ -263,7 +263,7 @@ type Press =
  * playhead, the element's own buffer — starts over with the file rather than
  * being reset one by one in an effect.
  */
-export default function Timeline({ screen }: { screen: HTMLElement | null }) {
+export default function Timeline({ screen, portal }: { screen: HTMLElement | null; portal: string | null }) {
   const playback = useSubtitleStore(s => s.playback)
   // Out here rather than in the track, which starts over with every file.
   const [keeping, setKeeping] = useState<Keeping | null>(null)
@@ -294,7 +294,7 @@ export default function Timeline({ screen }: { screen: HTMLElement | null }) {
   }
 
   const kept = keeping && keeping.file === playback?.file ? keeping : null
-  return <Track key={playback?.url ?? ''} playback={playback} screen={screen} keeping={kept} onLoad={keep} />
+  return <Track key={playback?.url ?? ''} playback={playback} screen={screen} portal={portal} keeping={kept} onLoad={keep} />
 }
 
 /**
@@ -312,9 +312,11 @@ interface Keeping {
   failed?: boolean
 }
 
-function Track({ playback, screen, keeping, onLoad }: {
+function Track({ playback, screen, portal, keeping, onLoad }: {
   playback: Playback | null
   screen: HTMLElement | null
+  /** Keweke's portal, when this organisation has it: another way in for the video. */
+  portal: string | null
   keeping: Keeping | null
   onLoad: (file: File, loaded: Playback) => void
 }) {
@@ -970,11 +972,71 @@ function Track({ playback, screen, keeping, onLoad }: {
   // The way in from Frame.io: the video the portal left in this tab, or a pasted link.
   const frameio = usePortalImport(file => { void load(file); return true })
   const [link, setLink] = useState<string | null>(null)
+  /** «Sustituir» with something playing: the same ways in as the empty viewer. */
+  const [replacing, setReplacing] = useState(false)
+  const replaceRef = useRef<HTMLSpanElement>(null)
+  const bring = async (item: PortalImport) => {
+    if (!(await frameio.bring(item))) return
+    setLink(null)
+    setReplacing(false)
+  }
   const bringLink = () => {
     const item = linkedImport(link ?? '')
     if (!item) return frameio.setError('Pega un enlace de Frame.io: empieza por https:// y es de frame.io.')
-    void frameio.bring(item)
+    void bring(item)
   }
+
+  /**
+   * Picking in the portal: its page, opened in a window of its own at the
+   * project this sequence came from, answers with the video's /importar
+   * fragment once somebody presses «Usar en captio» there — the same one
+   * «Subtitular en captio» would have opened, checked the same way. Only the
+   * portal's origin is listened to, and only while a pick is open.
+   */
+  const [picking, setPicking] = useState(false)
+  const fromPortal = () => {
+    if (!portal) return
+    frameio.setError(null)
+    const project = settings.portal?.project
+    const opened = window.open(`${portal}/portal.html?captio=${encodeURIComponent(location.origin)}${project ? `#p/${project}` : ''}`, 'captio-portal')
+    if (!opened) return frameio.setError('El navegador no ha dejado abrir el portal: permite las ventanas emergentes de captio.')
+    opened.focus()
+    setPicking(true)
+  }
+  // No list of dependencies: each render's listener calls that render's `bring`.
+  useEffect(() => {
+    if (!picking || !portal) return
+    function onMessage(e: MessageEvent) {
+      if (e.origin !== portal || e.data?.captio !== 'importar') return
+      const item = readImportHash(typeof e.data.fragmento === 'string' ? e.data.fragmento : '')
+      if (!item) return
+      setPicking(false)
+      setReplacing(true)
+      void bring(item)
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  })
+
+  // Closed by a click elsewhere or Esc, but not mid-download: its progress and errors are in it.
+  const busy = frameio.busy
+  useEffect(() => {
+    if (!replacing || busy) return
+    function onDown(e: globalThis.PointerEvent) {
+      if (!replaceRef.current?.contains(e.target as Node)) setReplacing(false)
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return
+      setReplacing(false)
+      replaceRef.current?.querySelector('button')?.focus()
+    }
+    window.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [replacing, busy])
 
   /**
    * A file from disk, for a sequence whose upload is elsewhere or nowhere.
@@ -1029,6 +1091,22 @@ function Track({ playback, screen, keeping, onLoad }: {
 
   const ready = duration > 0
 
+  // The link goes in the empty viewer and in «Sustituir»; the download's state, there and over a newer cut.
+  const linkForm = link !== null && (
+    <form className={s.idleLink} onSubmit={e => { e.preventDefault(); bringLink() }}>
+      <input className="field" value={link} autoFocus placeholder="https://…frame.io/…" aria-label="Enlace del vídeo en Frame.io"
+        aria-invalid={frameio.error ? true : undefined} onChange={e => { setLink(e.target.value); frameio.setError(null) }} />
+      <button type="submit" className="btn" disabled={!link.trim() || frameio.busy} aria-busy={frameio.busy || undefined}>Traer</button>
+    </form>
+  )
+  const fetching = (
+    <>
+      {picking && !frameio.busy && <p role="status">Elige el vídeo en la ventana del portal y pulsa «Usar en captio».</p>}
+      {frameio.busy && <p role="status">{frameio.progress === null ? 'Descargando de Frame.io…' : `Descargando de Frame.io… ${frameio.progress} %`}</p>}
+      {frameio.error && <p className="err" role="alert">{frameio.error}</p>}
+    </>
+  )
+
   // What the viewer holds: the picture with the line on it and the file it
   // comes from, or the way to load one. Audio gets the picture too — black,
   // with the cue as it will read over footage — rather than an empty column.
@@ -1044,8 +1122,7 @@ function Track({ playback, screen, keeping, onLoad }: {
               onClick={() => void frameio.bring(frameio.offer!)}>Cambiar a este vídeo</button>
             <button className="btn btn-quiet" disabled={frameio.busy} onClick={() => { frameio.setError(null); dropImport() }}>Descartar</button>
           </div>
-          {frameio.busy && <span role="status">{frameio.progress === null ? 'Descargando de Frame.io…' : `Descargando de Frame.io… ${frameio.progress} %`}</span>}
-          {frameio.error && <span className="err" role="alert">{frameio.error}</span>}
+          {fetching}
         </div>
       )}
       <div className={`picture ${s.screen}`}>
@@ -1074,16 +1151,10 @@ function Track({ playback, screen, keeping, onLoad }: {
         <div className={s.idleActions}>
           <button className={frameio.offer ? 'btn' : 'btn btn-primary'} aria-busy={loading || undefined} onClick={() => fileRef.current?.click()}>Cargar vídeo o audio</button>
           <button className="btn" aria-expanded={link !== null} disabled={frameio.busy} onClick={() => { frameio.setError(null); setLink(l => (l === null ? '' : null)) }}>Enlazar de Frame.io</button>
+          {portal && <button className="btn" disabled={frameio.busy} onClick={fromPortal}>Del portal</button>}
         </div>
-        {link !== null && (
-          <form className={s.idleLink} onSubmit={e => { e.preventDefault(); bringLink() }}>
-            <input className="field" value={link} autoFocus placeholder="https://…frame.io/…" aria-label="Enlace del vídeo en Frame.io"
-              aria-invalid={frameio.error ? true : undefined} onChange={e => { setLink(e.target.value); frameio.setError(null) }} />
-            <button type="submit" className="btn" disabled={!link.trim() || frameio.busy} aria-busy={frameio.busy || undefined}>Traer</button>
-          </form>
-        )}
-        {frameio.busy && <p role="status">{frameio.progress === null ? 'Descargando de Frame.io…' : `Descargando de Frame.io… ${frameio.progress} %`}</p>}
-        {frameio.error && <p className="err" role="alert">{frameio.error}</p>}
+        {linkForm}
+        {fetching}
       </div>
     </div>
   )
@@ -1173,10 +1244,33 @@ function Track({ playback, screen, keeping, onLoad }: {
         <span className="transport-file" title={playback?.filename} data-tone={failed || keeping?.failed ? 'danger' : undefined}>
           {!playback ? 'Sin vídeo ni audio' : failed ? 'Ese archivo no se pudo reproducir' : keeping?.text ?? playback.filename}
         </span>
-        <button className="btn btn-quiet" data-cmd={LOAD_MEDIA} aria-busy={loading || (keeping && !keeping.failed) || undefined}
-          onClick={() => fileRef.current?.click()}>
-          {playback ? 'Sustituir' : 'Cargar'}
-        </button>
+        {/* Empty, the viewer already lays out every way in; with something playing, they live here. */}
+        <span className={s.replace} ref={replaceRef}>
+          <button className="btn btn-quiet" data-cmd={LOAD_MEDIA} aria-busy={loading || (keeping && !keeping.failed) || frameio.busy || undefined}
+            aria-haspopup={playback ? 'dialog' : undefined} aria-expanded={playback ? replacing : undefined}
+            onClick={() => {
+              if (!playback) return fileRef.current?.click()
+              frameio.setError(null)
+              setLink(null)
+              setReplacing(r => !r)
+            }}>
+            {playback ? 'Sustituir' : 'Cargar'}
+          </button>
+          {replacing && playback && (
+            <div className={`menu ${s.replaceMenu}`} role="dialog" aria-label="Sustituir el vídeo o el audio">
+              <span className="caps">Sustituir por</span>
+              <button className="menu-item" onClick={() => { setReplacing(false); fileRef.current?.click() }}>Un archivo del ordenador…</button>
+              {frameio.offer && (
+                <button className="menu-item" disabled={frameio.busy} onClick={() => void bring(frameio.offer!)}>Importar de Frame.io · {frameio.offer.name}</button>
+              )}
+              {portal && <button className="menu-item" disabled={frameio.busy} onClick={fromPortal}>Un vídeo del portal de Keweke…</button>}
+              <button className="menu-item" aria-expanded={link !== null} disabled={frameio.busy}
+                onClick={() => { frameio.setError(null); setLink(l => (l === null ? '' : null)) }}>Un enlace de Frame.io…</button>
+              {linkForm}
+              {fetching}
+            </div>
+          )}
+        </span>
 
         <div className="transport-tools">
           {!folded && (

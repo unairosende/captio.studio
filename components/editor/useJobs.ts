@@ -122,7 +122,8 @@ export function usePortalImport(take: (file: File) => boolean) {
   const [progress, setProgress] = useState<number | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
 
-  async function bring(item: PortalImport) {
+  /** Whether the video went in; when not, `error` says why. */
+  async function bring(item: PortalImport): Promise<boolean> {
     setError(null)
     setProgress(null)
     try {
@@ -131,8 +132,10 @@ export function usePortalImport(take: (file: File) => boolean) {
       if (!take(file)) throw new Error('El archivo de Frame.io no es un vídeo ni un audio.')
       // Remembered with the sequence: what «Enviar al portal» sends back to.
       if (item.video) useSubtitleStore.getState().setSettings({ portal: item.video })
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se ha podido descargar el vídeo.')
+      return false
     } finally {
       setProgress(undefined)
     }

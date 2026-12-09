@@ -96,3 +96,13 @@ export function portalConfig(env: Record<string, string | undefined> = process.e
   const reachable = url.startsWith('https://') || /^http:\/\/localhost[:/]/.test(url)
   return reachable && key.length >= 32 && orgId ? { url, key, orgId } : null
 }
+
+/**
+ * Where the team picks a video in the portal (portal.html, opened from
+ * «Sustituir»), and whose messages bring it back: the portal's origin, for its
+ * own organisation only. Null for everybody else, who have no portal.
+ */
+export function portalOrigin(orgId: string, env: Record<string, string | undefined> = process.env): string | null {
+  const config = portalConfig(env)
+  return config && config.orgId === orgId && URL.canParse(config.url) ? new URL(config.url).origin : null
+}

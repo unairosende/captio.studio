@@ -33,6 +33,8 @@ interface Props {
   user: { id: string; email: string; name: string; role: string }
   /** Everybody in the organisation: whom a sequence can be handed to. */
   members: { id: string; name: string }[]
+  /** Keweke's portal, to pick a video from; only for its own organisation (lib/portalSend.ts). */
+  portal: string | null
   entitlement: Entitlement
   /** The project being worked inside. Always present: the page refuses without one. */
   project: {
@@ -82,7 +84,7 @@ interface Props {
  * here; what changed is where each control appears, which is only where it
  * applies.
  */
-export default function TranslateClient({ user, members, entitlement, project, sequence }: Props) {
+export default function TranslateClient({ user, members, portal, entitlement, project, sequence }: Props) {
   // Actions only, picked out: the whole store here re-rendered the entire editor on every keystroke.
   const { undo, redo, openSequence, newSequence, setComments, setProposals, setClient, setOrg, setMe, setMembers } = useSubtitleStore(
     useShallow(st => ({ undo: st.undo, redo: st.redo, openSequence: st.openSequence, newSequence: st.newSequence, setComments: st.setComments, setProposals: st.setProposals, setClient: st.setClient, setOrg: st.setOrg, setMe: st.setMe, setMembers: st.setMembers })),
@@ -211,7 +213,7 @@ export default function TranslateClient({ user, members, entitlement, project, s
         onComment={() => { setPane('comments'); requestAnimationFrame(() => document.querySelector<HTMLInputElement>(DRAFT)?.focus()) }}
         viewer={viewer !== 'folded'} onViewer={() => setViewer(v => (v === 'folded' ? 'open' : 'folded'))} />
       <Viewer mode={viewer} onMode={setViewer} onScreen={setScreen} />
-      <div className={s.wave}><Timeline screen={screen} /></div>
+      <div className={s.wave}><Timeline screen={screen} portal={portal} /></div>
     </div>
   )
 }

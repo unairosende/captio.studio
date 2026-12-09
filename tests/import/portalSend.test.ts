@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { MAX_PORTAL_TEXT, portalConfig, readPortalReply, readPortalSend } from '../../lib/portalSend.ts'
+import { MAX_PORTAL_TEXT, portalConfig, portalOrigin, readPortalReply, readPortalSend } from '../../lib/portalSend.ts'
 
 const project = '3f0c8e2a-1b2c-4d5e-8f90-a1b2c3d4e5f6'
 const file = '1f9d3787-0b8e-4141-aae4-2930f818fbf9'
@@ -47,5 +47,14 @@ describe('«Enviar al portal»', () => {
     // The key travels with the request: never over plain http, except to a portal on this machine.
     assert.equal(portalConfig({ ...env, PORTAL_SUBTITLES_URL: 'http://portal.example/api/frameio' }), null)
     assert.ok(portalConfig({ ...env, PORTAL_SUBTITLES_URL: 'http://localhost:3001/api/frameio' }))
+  })
+
+  it('opens the portal to pick a video only for its own organisation', () => {
+    const env = { PORTAL_SUBTITLES_URL: 'https://portal.example/api/frameio', PORTAL_KEY: 'k'.repeat(32), PORTAL_ORG_ID: 'org' }
+    assert.equal(portalOrigin('org', env), 'https://portal.example')
+    assert.equal(portalOrigin('another-org', env), null)
+    assert.equal(portalOrigin('org', { ...env, PORTAL_KEY: '' }), null)
+    // https:// alone passes portalConfig's check but names no host.
+    assert.equal(portalOrigin('org', { ...env, PORTAL_SUBTITLES_URL: 'https://' }), null)
   })
 })

@@ -13,6 +13,7 @@ import { getEntitlement } from '@/lib/entitlement'
 import { sequencePlayback } from '@/lib/storage/playback'
 import { readCues } from '@/lib/subtitles/data'
 import { readSettings } from '@/lib/subtitles/settings'
+import { portalOrigin } from '@/lib/portalSend'
 
 import TranslateClient from './TranslateClient'
 
@@ -80,6 +81,7 @@ export default async function TranslatePage({ searchParams }: Props) {
       user={{ id: userId, email: user.email, name: user.name, role }}
       entitlement={entitlement}
       members={members.map(m => ({ id: m.user_id, name: m.name || m.email }))}
+      portal={portalOrigin(orgId)}
       project={{
         id: project.id,
         name: project.name,
