@@ -66,7 +66,7 @@ export default function Player({ playback, cues, videoRef, onActive, resume }: P
   const active = activeIndex === null ? null : (cues.find(c => c.index === activeIndex) ?? null)
 
   return (
-    <div className="picture player">
+    <div className="picture player" data-playing={playing || undefined}>
       <video
         ref={videoRef}
         src={playback.url}
@@ -85,7 +85,7 @@ export default function Player({ playback, cues, videoRef, onActive, resume }: P
         // A seek while paused still moves the line under the picture.
         onSeeked={e => show(e.currentTarget.currentTime)}
       />
-      {/* Above the native controls' strip — a fixed height, not a share of a player that may be small. */}
+      {/* Above the native controls' strip while they show (paused, or the pointer on it); down at the editor's place while it plays. */}
       <div className="player-caption">
         <Caption text={active?.text} />
       </div>

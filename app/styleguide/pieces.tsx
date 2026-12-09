@@ -503,7 +503,7 @@ export function Pieces() {
 
       <Grid
         title="La imagen"
-        note={<>El vídeo con la cue encima, como la quemaría una emisora: abajo, centrada, blanca sobre sombra. No lee el tema: un subtítulo sobre imagen se lee contra la imagen. En el visor del cliente lleva los controles nativos y la cue sube por encima de su franja.</>}
+        note={<>El vídeo con la cue encima, como la quemaría una emisora: abajo, centrada, blanca sobre sombra. No lee el tema: un subtítulo sobre imagen se lee contra la imagen. En el visor del cliente lleva los controles nativos y la cue sube por encima de su franja mientras se ven; reproduciendo, baja a su sitio.</>}
         na={{ hover: 'los controles nativos', foco: 'los controles nativos', activo: 'reproduciendo', deshabilitado: 'no', cargando: 'el navegador lo dice', error: 'lo dice la barra de transporte' }}
         wide
       >

@@ -844,11 +844,14 @@ textarea.field { height: auto; min-height: calc(var(--ctl) * 2); padding: var(--
    blanca sobre sombra. No lee el tema a propósito: un subtítulo sobre imagen
    se lee contra la imagen, no contra la app. La misma pieza en el visor del
    editor y en el del cliente; el del cliente lleva los controles nativos y
-   la cue sube por encima de su franja. */
+   la cue sube por encima de su franja mientras se ven (en pausa o con el
+   puntero encima). Reproduciendo, baja a donde la pone el editor: subida
+   siempre quedaba a media imagen. */
 .picture { position: relative; background: #000; container-type: inline-size; }
 .picture video { display: block; width: 100%; object-fit: contain; }
 .player video { aspect-ratio: 16 / 9; }
-.player-caption { position: absolute; inset: 0 0 56px 0; pointer-events: none; }
+.player-caption { position: absolute; inset: 0 0 56px 0; pointer-events: none; transition: bottom .2s ease; }
+.player[data-playing]:not(:hover) .player-caption { bottom: 0; }
 .caption {
   position: absolute;
   left: 4%;
