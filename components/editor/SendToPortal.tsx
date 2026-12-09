@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { send } from '@/lib/api'
-import { resolveLanguage, shortLang } from '@/lib/lang'
-import type { PortalReply } from '@/lib/portalSend'
+import { knownSource, resolveLanguage, shortLang } from '@/lib/lang'
+import { PORTAL_IDIOMA, type PortalReply } from '@/lib/portalSend'
 import { canAdmin, useSubtitleStore } from '@/store/useSubtitleStore'
 
 import s from './editor.module.css'
@@ -26,6 +26,9 @@ import { tabText } from './useJobs'
  * it from the same video (app/api/portal-subtitles).
  * What it says belongs to the language it was sent in: switch tab and the
  * button is ready for the next one.
+ *
+ * A language this app cannot name — «vlaams» — still goes: whoever sends it
+ * types the code the portal files it under, and the portal names it from there.
  */
 export default function SendToPortal() {
   const { settings, activeTab, srcLang, sequenceId, sequenceName, subtitles, translations } = useSubtitleStore()
@@ -33,14 +36,18 @@ export default function SendToPortal() {
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState<PortalReply & { idioma: string; at: string } | null>(null)
   const [error, setError] = useState<{ idioma: string; text: string } | null>(null)
+  // Codes typed for languages resolveLanguage cannot name, by language, for as long as the editor is open.
+  const [codes, setCodes] = useState<Record<string, string>>({})
   // This sits at the bottom of Enviar, under the review link: bring the answer into view.
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { if (sent) box.current?.scrollIntoView({ block: 'nearest' }) }, [sent])
   const video = settings.portal
   if (!video) return null
 
-  const lang = activeTab === 'source' ? srcLang : activeTab
-  const idioma = resolveLanguage(lang)?.code.toLowerCase() ?? null
+  const lang = activeTab === 'source' ? knownSource(srcLang) : activeTab
+  const known = lang ? resolveLanguage(lang)?.code.toLowerCase() ?? null : null
+  const typed = lang && !known ? (codes[lang] ?? '').trim().toLowerCase() : ''
+  const idioma = known ?? (PORTAL_IDIOMA.test(typed) ? typed : null)
   const label = activeTab === 'source' ? 'el original' : shortLang(activeTab)
   const cues = activeTab === 'source' ? subtitles : translations[activeTab]
 
@@ -63,6 +70,12 @@ export default function SendToPortal() {
   return (
     <div>
       <span className="caps">Portal de Keweke</span>
+      {lang && !known && (
+        <input className={`field ${s.follows}`} value={codes[lang] ?? ''} placeholder="Código del idioma, p. ej. nl-be"
+          aria-label={`Código de «${lang}» en el portal`} aria-invalid={(typed && !idioma) || undefined}
+          autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={35}
+          onChange={e => setCodes(c => ({ ...c, [lang]: e.target.value }))} />
+      )}
       <button className={`btn ${s.follows}`} data-cmd="Enviar al portal la pestaña en pantalla" aria-busy={busy || undefined}
         disabled={!cues?.length || !idioma || !mayAdmin} onClick={() => void go()}>
         {done ? `Volver a enviar ${label}` : `Enviar ${label} al portal`}
@@ -70,9 +83,9 @@ export default function SendToPortal() {
       {!done && <div className={`${s.hint} ${s.follows}`}>
         {idioma
           ? <>Al vídeo «{video.name || 'Vídeo de Frame.io'}». Si ese idioma ya está publicado, el cliente verá el cambio.</>
-          : activeTab === 'source'
+          : !lang
             ? 'Di en Propiedades en qué idioma está el original para poder enviarlo.'
-            : `No sé qué código de idioma es «${activeTab}», y el portal lo necesita.`}
+            : `captio no sabe qué código lleva «${lang}». Escribe el que quieras para el portal: nl-be es el flamenco; pt-br, el portugués de Brasil.`}
       </div>}
       {done && (
         <div ref={box} className={`${s.portalSent} ${s.follows}`} role="status">

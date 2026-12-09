@@ -12,11 +12,14 @@ describe('«Enviar al portal»', () => {
     assert.deepEqual(readPortalSend({ project, file, idioma: 'PT-BR', texto, nombre: ' Spot ' }),
       { project, file, idioma: 'pt-br', texto, nombre: 'Spot', sequence: null })
     assert.equal(readPortalSend({ project, file, idioma: 'es', texto, sequence: project })?.sequence, project)
+    // A code typed by hand for a language captio cannot name: Flemish.
+    assert.equal(readPortalSend({ project, file, idioma: 'nl-BE', texto })?.idioma, 'nl-be')
   })
 
   it('refuses anything the portal could not file under a video and a language', () => {
     assert.equal(readPortalSend({ project, file: 'x', idioma: 'es', texto }), null)
     assert.equal(readPortalSend({ project, file, idioma: 'Spanish', texto }), null)
+    assert.equal(readPortalSend({ project, file, idioma: 'vlaams', texto }), null)
     assert.equal(readPortalSend({ project, file, idioma: 'es', texto: '1\n00:00:01,000 --> 00:00:02,000\nHola' }), null)
     assert.equal(readPortalSend({ project, file, idioma: 'es', texto: 'WEBVTT\n' + 'x'.repeat(MAX_PORTAL_TEXT) }), null)
     assert.equal(readPortalSend(null), null)
