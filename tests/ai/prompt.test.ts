@@ -4,10 +4,12 @@ import { describe, it } from 'node:test'
 import {
   TranslationFormatError,
   buildCleanupPrompt,
+  buildDistributionPrompt,
   buildProofreadPrompt,
   buildReviewPrompt,
   buildRevisionPrompt,
   buildTranslationPrompt,
+  parseDistribution,
   parseReviewResponse,
   parseTranslationResponse,
 } from '../../lib/ai/prompt.ts'
@@ -517,5 +519,30 @@ describe('parseReviewResponse', () => {
   it('refuses a reply that is not an array at all', () => {
     assert.throws(() => parseReviewResponse('nonsense', batch, texts), TranslationFormatError)
     assert.throws(() => parseReviewResponse('{"cue":17}', batch, texts), TranslationFormatError)
+  })
+})
+
+describe('laying a text in another language over the subtitles', () => {
+  const cues = ['Buenos días a todos.', '', 'Gracias por venir.']
+  const numbers = [4, 5, 6]
+
+  it('numbers the words and shows only the subtitles with something in them', () => {
+    const p = buildDistributionPrompt({ cues, numbers, words: ['Good', 'morning,', 'everyone.'], lang: 'English', more: true })
+    assert.match(p, /1:Good 2:morning, 3:everyone\./)
+    assert.match(p, /exactly 2 objects/)
+    assert.match(p, /belongs to subtitles that follow/)
+  })
+
+  it('reads the runs, with nothing for a blank subtitle or one the text does not say', () => {
+    const raw = '[{"n":4,"from":1,"to":3},{"n":6,"from":0,"to":0}]'
+    assert.deepEqual(parseDistribution(raw, numbers, cues, 5), [{ from: 1, to: 3 }, null, null])
+  })
+
+  it('refuses runs that overlap, leave the text or miss a subtitle', () => {
+    const refuse = (raw: string) => assert.throws(() => parseDistribution(raw, numbers, cues, 5), TranslationFormatError)
+    refuse('[{"n":4,"from":1,"to":3},{"n":6,"from":3,"to":5}]')
+    refuse('[{"n":4,"from":1,"to":3},{"n":6,"from":4,"to":9}]')
+    refuse('[{"n":4,"from":1,"to":3}]')
+    refuse('[{"n":4,"from":1,"to":3},{"n":6,"from":4,"to":5},{"n":7,"from":0,"to":0}]')
   })
 })

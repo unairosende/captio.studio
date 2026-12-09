@@ -30,6 +30,7 @@ import {
   sheetRows,
   slugify,
   sourceKey,
+  textWords,
   transcriptDocx,
   transcriptText,
   type LearnedTerm,
@@ -454,8 +455,15 @@ export function useTranscribe() {
    * already playing and already decoded — its waveform and length are the
    * ones the row records. A sequence opened from the bucket has no file here
    * and is asked for one. The language is the sequence's own, when it has one.
+   *
+   * With `given`, a transcript somebody already has — Alinear. It goes up with
+   * the audio, and when it is what is said the cues are its words, timed by
+   * the speech (lib/subtitles/align.ts). When it is not, the speech is
+   * transcribed as ever, and a text in another language (`lang`) is laid over
+   * those cues as that language's tab. Without a language it is only said
+   * that the text did not match.
    */
-  async function start() {
+  async function start(given?: { text: string; lang: string | null }) {
     const { settings, srcLang, playback, projectId, setTranscribeJob, setMediaId, loadSubtitles, setSrcLang, epoch } = useSubtitleStore.getState()
     const elsewhere = 'Se abrió otra secuencia; la transcripción no se aplicó a esta.'
     const glossary = termsInForce(useSubtitleStore.getState())
@@ -505,6 +513,7 @@ export function useTranscribe() {
           // The cues are cut to these, and SDH asks for the sounds and the speakers.
           ...settings,
           glossary: terms,
+          text: given?.text,
         }),
       })
 
@@ -519,13 +528,39 @@ export function useTranscribe() {
       // translation prompts and the client's link all name it. A language somebody chose is never overruled.
       const detected = srcLang === 'Auto-detect' ? resolveLanguage(String(data.language ?? '')) : null
       if (detected) setSrcLang(detected.name)
+      const spoken = detected?.name ?? srcLang
+
+      // The text, timed: it is the customer's, and Claude has nothing to correct in it.
+      const aligned = data.aligned as { unheard: number } | null | undefined
+      if (aligned) {
+        const left = aligned.unheard ? ` · ${aligned.unheard} palabras del texto no se oyen en el vídeo y se han dejado fuera` : ''
+        return setTranscribeJob({ running: false, message: `${segs.length} cues alineados con tu texto${left}`, error: null })
+      }
 
       // On screen already; Claude reads it next and its changes land in one step.
-      const pass = await cleanUp(segs, detected?.name ?? srcLang, terms, (done, of) =>
+      const pass = await cleanUp(segs, spoken, terms, (done, of) =>
         setTranscribeJob({ message: `Repasando con Claude… ${done}/${of}`, progress: 100 }),
       )
       if (reopened(epoch)) throw new Error(elsewhere)
-      setTranscribeJob({ running: false, message: `${segs.length} cues transcritos · ${pass}`, error: null })
+      const done = `${segs.length} cues transcritos · ${pass}`
+
+      const other = given?.lang ? resolveLanguage(given.lang)?.name ?? given.lang : null
+      if (given && (!other || other === spoken)) {
+        return setTranscribeJob({
+          running: false,
+          message: done,
+          error: 'Tu texto no se parece a lo que se oye: te dejo la transcripción del audio. Si está en otro idioma, elígelo en «Idioma del texto».',
+        })
+      }
+      if (given && other) {
+        const skipped = await distribute(given.text, other, spoken, (doneCues, of) =>
+          setTranscribeJob({ message: `Repartiendo tu texto en ${langLabel(other)}… ${doneCues}/${of}`, progress: 100 }),
+        )
+        if (reopened(epoch)) throw new Error(elsewhere)
+        const left = skipped ? ` · ${skipped} palabras de tu texto no corresponden a nada de lo que se oye y se han dejado fuera` : ''
+        return setTranscribeJob({ running: false, message: `${done} · tu texto, en la pestaña ${langLabel(other)}${left}`, error: null })
+      }
+      setTranscribeJob({ running: false, message: done, error: null })
     } catch (e: unknown) {
       setTranscribeJob({ running: false, error: e instanceof Error ? e.message : 'Error', message: '' })
     } finally {
@@ -534,6 +569,71 @@ export function useTranscribe() {
   }
 
   return { start }
+}
+
+/** The most of a text sent with one batch: the server takes 1,500 words, and a window this size is plenty. */
+const MAX_TEXT_WINDOW = 1_200
+
+/**
+ * A text in another language laid over the cues just transcribed, as that
+ * language's tab: Claude says which of its words say what each cue says
+ * (task `distribute`), and the words go on screen as they were written.
+ *
+ * A batch at a time, in order, each sent the stretch of the text it probably
+ * covers — twice its share by length, so a batch that guessed short still has
+ * the words — and the next starting where the last one stopped. Answers how
+ * many words of the text nobody says, and so went nowhere.
+ */
+async function distribute(
+  text: string,
+  lang: string,
+  spoken: string,
+  progress: (done: number, of: number) => void,
+): Promise<number> {
+  const { subtitles: source, settings, sequenceId, epoch } = useSubtitleStore.getState()
+  // Speakers' names and timecodes out, as the alignment takes them out.
+  const words = textWords(text).flatMap(t => t.text.split(/\s+/))
+  const chars = (cues: Subtitle[]) => cues.reduce((n, c) => n + c.text.length, 0)
+  const pieces = new Map<number, string>()
+  let at = 0
+  let skipped = 0
+
+  progress(0, source.length)
+  for (let b = 0; b < source.length && at < words.length; b += TRANSLATION_BATCH) {
+    const batch = source.slice(b, b + TRANSLATION_BATCH)
+    const more = b + TRANSLATION_BATCH < source.length
+    const left = words.length - at
+    const share = Math.ceil((left * chars(batch)) / Math.max(1, chars(source.slice(b))))
+    const size = Math.min(left, MAX_TEXT_WINDOW, more ? share * 2 + 40 : left)
+    const data = await must('/api/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        task: 'distribute',
+        cues: batch.map(c => c.text),
+        cueNumbers: batch.map(c => c.index),
+        targetLang: lang,
+        sourceLang: spoken,
+        text: words.slice(at, at + size).join(' '),
+        more,
+        ...settings,
+        sequenceId: sequenceId ?? undefined,
+      }),
+    })
+    if (reopened(epoch)) return 0
+    const got = (data.translations as string[] | undefined) ?? []
+    batch.forEach((c, i) => pieces.set(c.index, got[i] ?? ''))
+    at += Number(data.used) || 0
+    skipped += Number(data.skipped) || 0
+    progress(Math.min(b + TRANSLATION_BATCH, source.length), source.length)
+  }
+
+  useSubtitleStore.getState().setTranslation(lang, source.map(c => {
+    const piece = pieces.get(c.index) ?? ''
+    return { ...c, text: piece, machine: piece, sourceKey: sourceKey(c.text) }
+  }))
+  // What is left after the last cue is said by nobody.
+  return skipped + words.length - at
 }
 
 /** Batches of the pass in flight at once: a feature is done in under a minute without a wall of requests. */

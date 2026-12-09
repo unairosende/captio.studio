@@ -17,19 +17,21 @@ const OTHER = '__other__'
  * committed on Enter or on leaving the field, not per keystroke: the sequence
  * fields save on every change.
  */
-export default function LangPicker({ id, value, onChange, auto = false, locked }: {
+export default function LangPicker({ id, value, onChange, auto = false, same, locked }: {
   id: string
   value: string
   onChange: (lang: string) => void
   /** Offer 'Auto-detect': the language of the audio, never a target. */
   auto?: boolean
+  /** Offer '' under this name: «the audio's», for a language that may be no other. */
+  same?: string
   /** Why it cannot be changed here, when it cannot: shown as its tooltip. */
   locked?: string
 }) {
   const [typing, setTyping] = useState(false)
   const [draft, setDraft] = useState('')
 
-  const options = [...(auto ? ['Auto-detect'] : []), ...DEFAULT_LANGS]
+  const options = [...(same ? [''] : []), ...(auto ? ['Auto-detect'] : []), ...DEFAULT_LANGS]
   // A language picked here before, or saved with the sequence, stays visible as what is chosen.
   if (value && !options.includes(value)) options.push(value)
 
@@ -47,7 +49,7 @@ export default function LangPicker({ id, value, onChange, auto = false, locked }
           onChange={e => {
             if (e.target.value === OTHER) { setDraft(''); setTyping(true) } else { setTyping(false); onChange(e.target.value) }
           }}>
-          {options.map(l => <option key={l} value={l}>{langLabel(l)}</option>)}
+          {options.map(l => <option key={l} value={l}>{l ? langLabel(l) : same}</option>)}
           <option value={OTHER}>Otro…</option>
         </select>
       </div>

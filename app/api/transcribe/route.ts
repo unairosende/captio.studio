@@ -7,6 +7,7 @@ import { getMedia } from '@/lib/db/media'
 import { paywallResponse, reserveTranscription } from '@/lib/entitlement'
 import { costUsd } from '@/lib/pricing'
 import { StorageNotConfiguredError, presign } from '@/lib/storage/r2'
+import { alignText } from '@/lib/subtitles/align'
 import {
   compileVariants,
   cuesFromWords,
@@ -41,6 +42,17 @@ const SCRIBE_TIMEOUT = 270_000
 /** Scribe charges 20% over the base rate for a request that carries keyterms. */
 const KEYTERM_SURCHARGE = 1.2
 
+/** A transcript to align: an hour of speech is some sixty thousand characters. */
+const MAX_TEXT_CHARS = 200_000
+
+/**
+ * How much of a text has to be the very words heard for it to be the speech
+ * in writing: measured against the shorter of the two, so a transcript of a
+ * whole interview still counts against the cut of it. A text in another
+ * language shares names and numbers with the speech and little else.
+ */
+const MIN_AGREEMENT = 0.3
+
 /**
  * Transcribe an object that is already in the bucket.
  *
@@ -73,6 +85,13 @@ export async function POST(req: NextRequest) {
   const sequenceId = typeof body?.sequenceId === 'string' && body.sequenceId ? body.sequenceId : null
   // What the cues are cut to, and whether they are for viewers who cannot hear.
   const settings = readSettings(body)
+
+  // A transcript the customer already has: the cues are cut from its words,
+  // timed by what Scribe hears (lib/subtitles/align.ts).
+  const text = typeof body?.text === 'string' && body.text.trim() ? body.text : null
+  if (text && text.length > MAX_TEXT_CHARS) {
+    return NextResponse.json({ error: 'El texto es demasiado largo para alinearlo de una vez.' }, { status: 400 })
+  }
 
   // The project's terms, its client's and the organisation's, as the editor
   // holds them, unsaved edits included, and the names the project learned
@@ -156,9 +175,10 @@ export async function POST(req: NextRequest) {
       // the words carry text worth showing — and, for SDH, the events. An event
       // belongs to whoever was speaking, so it does not break their cue in two.
       let voice: string | null = null
-      const words: TimedWord[] = (Array.isArray(data?.words) ? data.words : [])
+      const entries: { type: string; text: string; start: number; end: number; speaker_id?: string }[] = (Array.isArray(data?.words) ? data.words : [])
         .filter((w: { type?: string }) => w?.type === 'word' || (settings.sdh && w?.type === 'audio_event'))
-        .map((w: { type: string; text: string; start: number; end: number; speaker_id?: string }) => {
+      const words: TimedWord[] = entries
+        .map(w => {
           if (w.type === 'word') voice = w.speaker_id ?? null
           return { text: w.text, start: w.start, end: w.end, speakerId: w.type === 'word' ? voice : voice ?? w.speaker_id ?? null }
         })
@@ -167,13 +187,24 @@ export async function POST(req: NextRequest) {
       // right spelling is rarely the same length as the wrong one.
       const qc = qcFor(settings)
       const respell = compileVariants(glossary)
+      const speaker = settings.sdh ? (n: number) => `(HABLANTE ${n})` : undefined
+
+      // The customer's text, when it is what was said: it is theirs and goes on
+      // screen as written, glossary or not. When it is not — another language,
+      // another text — what was heard is still worth the minutes, and the
+      // editor decides what to do with the text.
+      const given = text ? alignText(text, words.filter((_, i) => entries[i].type === 'word')) : null
+      const aligned = given && given.matched >= Math.min(given.total, words.length) * MIN_AGREEMENT ? given : null
+
       // Each cue remembers what was written for it here, so the hand corrections
       // that follow can be told apart — see lib/subtitles/corrections.ts.
-      const segments = cuesFromWords(words, qc, undefined, settings.sdh ? n => `(HABLANTE ${n})` : undefined).map(cue => {
-        const respelled = respell(cue.text)
-        const text = respelled === cue.text ? cue.text : reflowText(respelled, qc.maxChars, qc.maxLines)
-        return { ...cue, text, machine: text }
-      })
+      const segments = aligned
+        ? cuesFromWords(aligned.words, qc, undefined, speaker).map(cue => ({ ...cue, machine: cue.text }))
+        : cuesFromWords(words, qc, undefined, speaker).map(cue => {
+          const respelled = respell(cue.text)
+          const text = respelled === cue.text ? cue.text : reflowText(respelled, qc.maxChars, qc.maxLines)
+          return { ...cue, text, machine: text }
+        })
 
       // Billed by audio duration, which Scribe does not report. The last word ends
       // where the speech does, and silence at the tail is not worth charging for.
@@ -206,6 +237,8 @@ export async function POST(req: NextRequest) {
         segments,
         language: data?.language_code ?? null,
         text: respell(data?.text ?? ''),
+        // Only when a text came: null when it is not what was said.
+        ...(given ? { aligned: aligned ? { unheard: aligned.unheard } : null } : {}),
       })
     } finally {
       // Their copy goes once ours exists and is paid for — after the charge, so

@@ -7,15 +7,18 @@ import {
   TranslationFormatError,
   buildBackTranslationPrompt,
   buildCleanupPrompt,
+  buildDistributionPrompt,
   buildProofreadPrompt,
   buildReviewPrompt,
   buildRevisionPrompt,
   buildShortenPrompt,
   buildTranslationPrompt,
+  parseDistribution,
   parseReviewResponse,
   parseTranslationResponse,
   type GlossaryEntry,
   type ReviewNote,
+  type WordRun,
 } from '@/lib/ai/prompt'
 import { askInHalves } from '@/lib/ai/halves'
 import { billSequence, logUsage } from '@/lib/db/billing'
@@ -96,6 +99,13 @@ const MAX_OUTPUT_TOKENS = 16_000
 const MAX_CUES = 60
 /** Nobody writes a subtitle this long. A larger value is somebody probing. */
 const MAX_CUE_CHARS = 2_000
+/**
+ * The most of a text one `distribute` request may lay over its batch: several
+ * times what thirty subtitles say, so a window that guessed short still has
+ * the words, and far short of a book.
+ */
+const MAX_TEXT_WORDS = 1_500
+const MAX_TEXT_CHARS = 20_000
 
 /**
  * How many model calls one request may make, retries and halves included.
@@ -187,7 +197,7 @@ async function translate(prompt: string): Promise<ProviderResult & { model: stri
  * enforces, and what stops any of them becoming a way to get arbitrary text
  * back out of a subtitling subscription.
  */
-type Task = 'translate' | 'backTranslate' | 'shorten' | 'revise' | 'review' | 'proofread' | 'clean'
+type Task = 'translate' | 'backTranslate' | 'shorten' | 'revise' | 'review' | 'proofread' | 'clean' | 'distribute'
 
 interface Body {
   task?: Task
@@ -230,6 +240,10 @@ interface Body {
   before?: { n: number; text: string }[]
   /** The saved sequence a translation belongs to; its stored lines are what is translated. */
   sequenceId?: string
+  /** `distribute` only: the part of a text in `targetLang` that may say this batch. */
+  text?: string
+  /** `distribute` only: the text goes on past this batch, into subtitles still to come. */
+  more?: boolean
 }
 
 /**
@@ -315,6 +329,8 @@ export async function POST(req: NextRequest) {
   const earlier = new Map<number, string>()
 
   let build: (s: Slice) => string
+  /** `distribute`: the text's words, which the answer numbers. */
+  let words: string[] = []
   if (task === 'backTranslate') {
     build = s =>
       buildBackTranslationPrompt({
@@ -352,6 +368,24 @@ export async function POST(req: NextRequest) {
         numbers: s.numbers,
         lang: targetLang,
         glossary: body.glossary,
+      })
+  } else if (task === 'distribute') {
+    // A text somebody already has, in another language than the speech,
+    // cut over the subtitles transcribed from it. See buildDistributionPrompt.
+    const text = typeof body.text === 'string' ? body.text : ''
+    words = text.split(/\s+/).filter(Boolean)
+    if (!words.length) return NextResponse.json({ error: 'text is required to distribute' }, { status: 400 })
+    if (words.length > MAX_TEXT_WORDS || text.length > MAX_TEXT_CHARS) {
+      return NextResponse.json({ error: `at most ${MAX_TEXT_WORDS} words of text per request` }, { status: 400 })
+    }
+    build = s =>
+      buildDistributionPrompt({
+        cues: s.cues,
+        numbers: s.numbers,
+        words,
+        lang: targetLang,
+        sourceLang: body.sourceLang,
+        more: body.more === true,
       })
   } else if (task === 'proofread') {
     build = s =>
@@ -482,6 +516,31 @@ export async function POST(req: NextRequest) {
         cues: s.cues.length,
       })
       return text
+    }
+
+    // One batch, one text: halving would hand each half the whole text and
+    // let both claim the same words. Two tries, then the refusal is the answer.
+    if (task === 'distribute') {
+      const s = slice(0, cues.length)
+      let runs: (WordRun | null)[] | null = null
+      let refusal: TranslationFormatError | null = null
+      for (let attempt = 0; attempt < 2 && !runs; attempt++) {
+        try {
+          runs = parseDistribution(await ask(s), s.numbers, s.cues, words.length)
+        } catch (err) {
+          if (!(err instanceof TranslationFormatError)) throw err
+          refusal = err
+        }
+      }
+      if (!runs) throw refusal ?? new TranslationFormatError('El modelo no respondió a este lote.')
+      // How far into the text this batch reached, and how much of that nobody says.
+      const used = runs.reduce((end, r) => Math.max(end, r?.to ?? 0), 0)
+      const placed = runs.reduce((sum, r) => sum + (r ? r.to - r.from + 1 : 0), 0)
+      return NextResponse.json({
+        translations: runs.map(r => (r ? reflowText(words.slice(r.from - 1, r.to).join(' '), maxChars, maxLines) : '')),
+        used,
+        skipped: used - placed,
+      })
     }
 
     const parse = (text: string, s: Slice): (string | ReviewNote)[] =>

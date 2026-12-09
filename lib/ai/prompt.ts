@@ -649,6 +649,96 @@ export function buildProofreadPrompt(req: {
   ].join('\n')
 }
 
+/**
+ * Lay a text somebody already has over subtitles cut from the speech, when
+ * the two are in different languages.
+ *
+ * Words cannot be matched across languages, so the model decides by meaning
+ * which words of the text say what each subtitle says. It answers with word
+ * numbers, never with words: what reaches the screen is the text, cut where
+ * the model said, and not a word of it rewritten — which is also what keeps
+ * this task from being a way to get any other text out of the model.
+ *
+ * Asked a batch at a time, with the part of the text that may belong to it;
+ * `more` says whether the text after these subtitles is for the next batch or
+ * is simply not said in the video.
+ */
+export function buildDistributionPrompt(req: {
+  cues: string[]
+  numbers: number[]
+  /** The text's words, in order. */
+  words: string[]
+  /** The language of the text. */
+  lang: string
+  /** The language spoken, when known. */
+  sourceLang?: string
+  more: boolean
+}): string {
+  const spoken = req.sourceLang && req.sourceLang !== 'Auto-detect' ? ` in ${req.sourceLang}` : ''
+  const items = subtitleObjects(req.numbers, req.cues)
+  return [
+    `You are lining up a text with subtitles. The SUBTITLES were transcribed from speech${spoken}. The TEXT says the same in ${req.lang}: a translation or a transcript of that speech, written by somebody else. Every word of the TEXT has a number.`,
+    '',
+    'For each subtitle, give the run of TEXT words that says what the subtitle says: the number of its first word and of its last word.',
+    '• Runs follow the TEXT in order and never overlap: each one starts after the one before it ends.',
+    '• Leave no holes: a run starts right after the previous one ends, unless the words in between are said in none of these subtitles.',
+    '• Cut where the meaning breaks — after punctuation, between clauses — never inside a phrase such as "of the".',
+    '• A subtitle that nothing in the TEXT says: {"n": <its n>, "from": 0, "to": 0}.',
+    req.more
+      ? '• The TEXT runs on past these subtitles: what comes after them belongs to subtitles that follow, so stop where these stop.'
+      : '• These are the last subtitles: TEXT left after them is not said in the video and belongs to none of them.',
+    '',
+    `Return ONLY a JSON array of exactly ${items.length} objects, one per subtitle, each {"n": <the subtitle's n>, "from": <first word number>, "to": <last word number>}, in the same order. No markdown, no commentary.`,
+    '',
+    'SUBTITLES:',
+    JSON.stringify(items),
+    '',
+    'TEXT:',
+    req.words.map((w, i) => `${i + 1}:${w}`).join(' '),
+  ].join('\n')
+}
+
+/** Words `from` to `to` of a text, counted from 1, both included. */
+export interface WordRun {
+  from: number
+  to: number
+}
+
+/**
+ * Read the runs, or refuse them: every subtitle once, each run inside the
+ * text, in order and none overlapping. Null for a subtitle the text does not
+ * say, and for a blank one, which the model was never shown.
+ */
+export function parseDistribution(raw: string, numbers: number[], cues: string[], words: number): (WordRun | null)[] {
+  const runs = new Map<number, WordRun | null>()
+  for (const entry of jsonArray(raw)) {
+    const { n, from, to } = (entry ?? {}) as Record<string, unknown>
+    if (typeof n !== 'number' || typeof from !== 'number' || typeof to !== 'number' || !Number.isInteger(from) || !Number.isInteger(to)) {
+      throw new TranslationFormatError('El modelo devolvió un tramo sin número de cue o sin palabras.')
+    }
+    if (!numbers.includes(n)) throw new TranslationFormatError(`El modelo devolvió el cue ${n}, que no está en este lote.`)
+    if (runs.has(n)) throw new TranslationFormatError(`El modelo devolvió el cue ${n} dos veces.`)
+    if (from === 0 && to === 0) { runs.set(n, null); continue }
+    if (from < 1 || to < from || to > words) {
+      throw new TranslationFormatError(`El modelo dio al cue ${n} las palabras ${from}–${to}, que no están en el texto.`)
+    }
+    runs.set(n, { from, to })
+  }
+
+  const missing = numbers.filter((n, i) => !isBlank(cues[i]) && !runs.has(n))
+  if (missing.length) throw new TranslationFormatError(`El modelo no devolvió el cue ${missing.join(', ')}.`)
+
+  let last = 0
+  return numbers.map((n, i) => {
+    const run = isBlank(cues[i]) ? null : runs.get(n) ?? null
+    if (run) {
+      if (run.from <= last) throw new TranslationFormatError(`El modelo dio al cue ${n} palabras que ya eran de otro.`)
+      last = run.to
+    }
+    return run
+  })
+}
+
 export class TranslationFormatError extends Error {
   constructor(message: string) {
     super(message)

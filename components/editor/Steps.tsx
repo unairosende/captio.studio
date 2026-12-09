@@ -5,6 +5,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { LOAD_MEDIA } from '@/components/timeline/Timeline'
 import type { Entitlement } from '@/lib/entitlement'
 import { TRIAL } from '@/lib/plans'
+import { docxText } from '@/lib/docx'
 import { DEFAULT_LANGS, shortLang } from '@/lib/lang'
 import type { ParseHint, SubtitleFormat } from '@/lib/subtitles'
 import { formatDuration } from '@/lib/usage'
@@ -105,6 +106,20 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
 
   const fileRef = useRef<HTMLInputElement>(null)
 
+  // Alinear: a transcript somebody already has, and the language it is in ('' — the audio's).
+  const [given, setGiven] = useState('')
+  const [givenLang, setGivenLang] = useState('')
+  const [givenError, setGivenError] = useState<string | null>(null)
+  const textRef = useRef<HTMLInputElement>(null)
+  async function openText(f: File) {
+    try {
+      setGiven(/\.docx$/i.test(f.name) ? await docxText(new Uint8Array(await f.arrayBuffer())) : await f.text())
+      setGivenError(null)
+    } catch (e) {
+      setGivenError(e instanceof Error ? e.message : `No se pudo leer ${f.name}.`)
+    }
+  }
+
   const targetLang = tgtLang
   const meter = allowanceOf(entitlement)
   const step = [...STEPS, SEND].find(st => st.id === open)
@@ -193,6 +208,26 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
                 <div>
                   <button className="btn btn-primary" data-cmd="Transcribir el audio" disabled={!media || transcribeJob.running} aria-busy={transcribeJob.running || undefined}
                     onClick={() => void transcribe.start()}>Transcribir</button>
+                </div>
+                {/* Alinear: the text is already written, and only wants timing. */}
+                <div>
+                  <label className="caps" htmlFor="alignText">¿Ya tienes el texto?</label>
+                  <textarea id="alignText" className="field" rows={4} value={given} spellCheck={false}
+                    placeholder="Pega la transcripción o ábrela, y se cuadra con el vídeo tal cual está escrita."
+                    onChange={e => { setGiven(e.target.value); setGivenError(null) }} />
+                  <div className={`${s.chips} ${s.follows}`}>
+                    <button className="btn" onClick={() => textRef.current?.click()}>Abrir .txt o .docx</button>
+                  </div>
+                  {givenError && <div className={`${s.jobMsg} ${s.follows}`} data-tone="danger" role="alert">{givenError}</div>}
+                </div>
+                <div>
+                  <label className="caps" htmlFor="alignLang">Idioma del texto</label>
+                  <LangPicker id="alignLang" same="El del audio" value={givenLang} onChange={setGivenLang} />
+                  {givenLang && <div className={`${s.hint} ${s.follows}`}>Se transcribe el audio como original y tu texto entra como su traducción, repartido por sentido.</div>}
+                </div>
+                <div>
+                  <button className="btn" data-cmd="Alinear un texto con el vídeo" disabled={!media || !given.trim() || transcribeJob.running}
+                    onClick={() => void transcribe.start({ text: given, lang: givenLang || null })}>Alinear con el vídeo</button>
                 </div>
                 {transcribeJob.running && <div className={s.jobMsg}>{transcribeJob.message}</div>}
                 {!transcribeJob.running && transcribeJob.message && <div className={s.jobMsg} data-tone="ok">{transcribeJob.message}</div>}
@@ -292,7 +327,10 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
       {/* Outside the step, so the palette can open the chooser with the sidebar folded. */}
       <input ref={fileRef} type="file" accept={ANY_FILE} hidden
         onChange={e => { const f = e.target.files?.[0]; if (f && !importJob.any(f, hint)) alert(`${f.name} no es un vídeo, un audio ni un archivo de subtítulos o texto.`); e.target.value = '' }} />
+      <input ref={textRef} type="file" accept=".txt,.docx,text/plain" hidden
+        onChange={e => { const f = e.target.files?.[0]; if (f) void openText(f); e.target.value = '' }} />
       <span hidden>
+        {open !== 'transcribe' && <button data-cmd="Alinear un texto con el vídeo" onClick={() => onOpen('transcribe')} />}
         {open !== 'import' &&<button data-cmd="Importar un archivo" data-cmd-hint="Vídeo · audio · SRT · VTT · TXT · CSV" onClick={() => fileRef.current?.click()} />}
         {open !== 'transcribe' && <button data-cmd="Transcribir el audio" onClick={() => onOpen('transcribe')} />}
         {open !== 'translate' && hasSubs && !!targetLang && !translateJob.running && <button data-cmd="Traducir al idioma de destino" data-cmd-hint={shortLang(targetLang)} onClick={() => void translate.start(targetLang)} />}
