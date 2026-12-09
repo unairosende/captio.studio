@@ -1,3 +1,5 @@
+import type { Neighbour } from './context.ts'
+
 export interface GlossaryEntry {
   term: string
   /** Empty means "leave this term exactly as written". */
@@ -24,6 +26,12 @@ export interface TranslationRequest {
   extraInstructions?: string
   /** Lines like these, as the team corrected their translation before. See `correctionsLike`. */
   corrections?: { source: string; translation: string }[]
+  /** Seconds each subtitle is on screen, in the same order as `cues`. Read with `cps`: see `readableChars`. */
+  seconds?: number[]
+  /** The reading speed the quality check calls an error (QcConfig.cpsError). */
+  cps?: number
+  /** The subtitles either side of the batch. See `neighbours`. */
+  context?: { before: Neighbour[]; after: Neighbour[] }
 }
 
 /**
@@ -182,6 +190,54 @@ function glossarySpelling(entries: GlossaryEntry[] = []): string[] {
 }
 
 /**
+ * How many characters each subtitle can hold at the speed a viewer reads, for
+ * the subtitles where that is fewer than the line budget allows.
+ *
+ * The line budget alone let a translation fill two full lines on a cue that is
+ * on screen for a second, which the quality check then flagged as unreadable
+ * after the fact. Never below one second's worth, so a cue the transcription
+ * left very short is not squeezed to a word.
+ */
+function readableChars(req: TranslationRequest): Map<number, number> {
+  const fit = new Map<number, number>()
+  const cps = req.cps ?? 0
+  if (!Array.isArray(req.seconds) || !(cps > 0)) return fit
+  const budget = req.maxChars * (req.maxLines ?? 2)
+  req.numbers.forEach((n, i) => {
+    const s = req.seconds![i]
+    if (!Number.isFinite(s) || s <= 0) return
+    const chars = Math.max(Math.round(cps), Math.floor(s * cps))
+    if (chars < budget) fit.set(n, chars)
+  })
+  return fit
+}
+
+/** Neighbours shown per side, whatever the caller sends. */
+const MAX_NEIGHBOURS = 3
+
+/**
+ * The subtitles either side of the batch, to read and not to answer.
+ *
+ * Clamped like the corrections: the translations in it may come from the
+ * browser, which makes them text the caller writes.
+ */
+function contextBlock(context: TranslationRequest['context']): string[] {
+  const pick = (list: unknown) =>
+    (Array.isArray(list) ? (list as Neighbour[]) : [])
+      .filter(c => Number.isInteger(c?.n) && clean(c?.source))
+      .map(c => ({ n: c.n, source: clean(c.source), ...(clean(c.translation) ? { translation: clean(c.translation) } : {}) }))
+  const before = pick(context?.before).slice(-MAX_NEIGHBOURS)
+  const after = pick(context?.after).slice(0, MAX_NEIGHBOURS)
+  if (!before.length && !after.length) return []
+  return [
+    'CONTEXT (the subtitles just before and after this batch, with their translation where there is one — read them so the batch continues what came before and leads into what follows; do NOT translate them and do NOT include them in your answer):',
+    ...(before.length ? [`Before: ${JSON.stringify(before)}`] : []),
+    ...(after.length ? [`After: ${JSON.stringify(after)}`] : []),
+    '',
+  ]
+}
+
+/**
  * Compose the translation prompt.
  *
  * This lives on the server, and the client sends cues rather than prose. When
@@ -191,10 +247,14 @@ function glossarySpelling(entries: GlossaryEntry[] = []): string[] {
  */
 export function buildTranslationPrompt(req: TranslationRequest): string {
   const from = req.sourceLang && req.sourceLang !== 'Auto-detect' ? ` from ${req.sourceLang}` : ''
-  const items = subtitleObjects(req.numbers, req.cues)
+  const target = req.targetLang
+  const fit = readableChars(req)
+  const items = subtitleObjects(req.numbers, req.cues).map(o =>
+    fit.has(o.n) ? { n: o.n, max: fit.get(o.n), text: o.text } : o,
+  )
 
   return [
-    `You are a professional subtitle translator. Translate the following subtitles${from} into ${req.targetLang}.`,
+    `You are a professional subtitler. Translate the following subtitles${from} into ${target}. A viewer reads each one once, while it is on screen, and cannot go back.`,
     '',
     // A budget, not a layout instruction. The model decides how much text to
     // write, which is a translation decision; reflowText decides where it
@@ -205,15 +265,28 @@ export function buildTranslationPrompt(req: TranslationRequest): string {
     // (16) vs "prueba confirmatoria" (20)» — where the JSON was supposed to be.
     'LENGTH BUDGET:',
     `• Keep each subtitle under ${req.maxChars * (req.maxLines ?? 2)} characters — prefer shorter wording, never drop meaning`,
+    ...(fit.size
+      ? [
+          // A target, not a wall: a subtitle that loses a fact to fit is worse
+          // than one the quality check flags as fast.
+          '• A subtitle carrying "max" is on screen too briefly for that: "max" is how many characters a viewer can read in the time it shows. Aim for it by condensing the way a subtitler does — drop repetitions, false starts, filler and words the picture makes obvious — but keep every name, number, negation and fact. If the meaning cannot fit, keep the meaning and go over',
+        ]
+      : []),
     '',
     ...FIXED_COUNT_RULES,
+    // Literal until 2026-12-09, inherited from sub-translate: "word for word",
+    // "preserve the word order". It read as a calque, and it is not how
+    // subtitles are translated — faithful to what is meant, natural to read,
+    // condensed only where the viewer cannot keep up. Unai's call.
     'TRANSLATION RULES:',
-    '• Translate LITERALLY and EXACTLY — word for word as much as the target language allows',
-    `• Preserve the original sentence structure and word order whenever grammatically possible in ${req.targetLang}`,
-    '• Do NOT paraphrase, summarize, or interpret — reproduce the exact meaning',
-    '• Do NOT add, remove, or change any word unless grammar strictly requires it',
-    '• Keep proper names, brand names, and technical terms exactly as in the source',
-    '• Maintain consistent terminology throughout',
+    `• Translate what is meant, in the tone and register it is said, as a native ${target} subtitler would write it — natural ${target}, not a word-for-word rendering`,
+    '• Never add anything the source does not say, and never leave out anything that matters to what it says',
+    '• Keep each speaker\'s register: formal stays formal, colloquial stays colloquial, and a person addressed one way (tú or usted, du or Sie) is addressed that way throughout',
+    '• A subtitle that continues a sentence must read as the continuation of the one before it. Keep each part of the meaning in the subtitle where it is said; reorder only inside a subtitle',
+    '• Keep proper names and brand names as written in the source. Translate everything else, technical words included, unless the glossary says otherwise',
+    `• Use ${target}'s own punctuation, quotation marks and number format${target === 'Spanish' ? ' (opening ¿ and ¡)' : ''}`,
+    '• Keep what is in [brackets] or (parentheses) as a sound description or a speaker label, translated, and keep a leading dash that marks a change of speaker',
+    '• Translate the same term the same way every time',
     '',
     // Before the glossary, which overrides every rule above it — a correction included.
     ...correctionExamples(req.corrections),
@@ -222,6 +295,7 @@ export function buildTranslationPrompt(req: TranslationRequest): string {
       'ADDITIONAL INSTRUCTIONS (apply to every subtitle):',
       req.extraInstructions,
     ),
+    ...contextBlock(req.context),
     returnLine(items.length, 'translation'),
     '',
     'SOURCE:',

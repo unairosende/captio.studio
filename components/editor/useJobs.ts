@@ -177,6 +177,12 @@ export function useTranslate() {
             // Sent with every batch: each request is its own conversation.
             glossary,
             corrections: like(batch.map(s => s.text)),
+            // The previous batch's lines, not saved yet: a sentence cut at the
+            // boundary has to continue the way its first half was translated.
+            before: subtitles
+              .filter(s => s.index < batch[0].index && translated.has(s.index))
+              .slice(-3)
+              .map(s => ({ n: s.index, text: translated.get(s.index)!.text })),
           }),
         })
         if (data.error) throw new Error(data.error)

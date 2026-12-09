@@ -130,6 +130,44 @@ describe('buildTranslationPrompt', () => {
     const line = p.split('\n').find(l => l.startsWith('xxx'))!
     assert.ok(line.length <= 2_000, `instructions should be clamped, got ${line.length}`)
   })
+
+  it('asks for a natural translation, not a word-for-word one', () => {
+    const p = buildTranslationPrompt(base)
+    assert.doesNotMatch(p, /LITERALLY|word for word as much/)
+    assert.match(p, /not a word-for-word rendering/)
+  })
+
+  it('gives a reading-speed budget only to the cues too short for the line budget', () => {
+    // 1.5 s at 21 cps is 31 characters; 9 s would allow more than the 84 of two lines.
+    const p = buildTranslationPrompt({ ...base, seconds: [1.5, 9], cps: 21 })
+    assert.match(p, /\{"n":1,"max":31,"text":"Hola"\}/)
+    assert.match(p, /\{"n":2,"text":"Adiós"\}/)
+    assert.match(p, /"max" is how many characters a viewer can read/)
+  })
+
+  it('never squeezes a cue below one second of reading, nor trusts a duration that is not one', () => {
+    const p = buildTranslationPrompt({ ...base, seconds: [0.2, Number.NaN], cps: 21 })
+    assert.match(p, /\{"n":1,"max":21,/)
+    assert.match(p, /\{"n":2,"text":"Adiós"\}/)
+    assert.doesNotMatch(buildTranslationPrompt(base), /"max"/)
+  })
+
+  it('shows the neighbouring subtitles as context, clamped, and asks for them not to be answered', () => {
+    const p = buildTranslationPrompt({
+      ...base,
+      context: {
+        before: [1, 2, 3, 4].map(n => ({ n: n + 10, source: `antes ${n}`, translation: n === 4 ? 'z'.repeat(900) : undefined })),
+        after: [{ n: 40, source: 'después' }],
+      },
+    })
+    assert.match(p, /do NOT include them in your answer/)
+    // The three closest before the batch, not the first three.
+    assert.doesNotMatch(p, /antes 1/)
+    assert.match(p, /"n":14,"source":"antes 4","translation":"z{200}"\}/)
+    assert.match(p, /After: \[\{"n":40,"source":"después"\}\]/)
+    // The count the model owes is still the batch's own.
+    assert.match(p, /exactly 2 objects/)
+  })
 })
 
 describe('the length budget', () => {

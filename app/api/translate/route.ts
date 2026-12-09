@@ -20,8 +20,9 @@ import { billSequence, logUsage } from '@/lib/db/billing'
 import { checkAllowance, paywallResponse } from '@/lib/entitlement'
 import { costUsd } from '@/lib/pricing'
 import { getSequence } from '@/lib/db/sequences'
-import { materialSeconds, qcFor, readSettings, reflowText } from '@/lib/subtitles'
-import { readCues } from '@/lib/subtitles/data'
+import { neighbours } from '@/lib/ai/context'
+import { cueSeconds, materialSeconds, qcFor, readSettings, reflowText, type Subtitle } from '@/lib/subtitles'
+import { readCues, trackIn, type Translations } from '@/lib/subtitles/data'
 
 export const maxDuration = 300
 
@@ -227,6 +228,12 @@ interface Body {
   extraInstructions?: string
   /** Untrusted like the rest: the prompt builder caps and clamps them. */
   corrections?: { source: string; translation: string }[]
+  /**
+   * Translations the editor already has for the cues just before the batch —
+   * the previous batch's, which are not saved yet. Untrusted text, clamped by
+   * the prompt builder; only numbers next to the batch are read.
+   */
+  before?: { n: number; text: string }[]
   /** The saved sequence a translation belongs to; its stored lines are what is translated. */
   sequenceId?: string
 }
@@ -284,7 +291,7 @@ export async function POST(req: NextRequest) {
   // The sequence's own limits, checked rather than trusted, so the length the
   // model is asked for and the breaks put in afterwards are the ones the
   // editor's checks measure against.
-  const { maxChars, maxLines } = qcFor(readSettings(body))
+  const { maxChars, maxLines, cpsError } = qcFor(readSettings(body))
   const task: Task = body.task ?? 'translate'
   const original = body.original === true
   // Both read the subtitles and answer with notes about them, never with subtitles.
@@ -305,6 +312,13 @@ export async function POST(req: NextRequest) {
     numbers: cueNumbers.slice(from, to),
     sourceTexts: sourceTexts.slice(from, to),
   })
+
+  // A translation's stored track, filled under WHICH MATERIAL below — after
+  // the request is validated and before the first prompt is built.
+  let stored: Subtitle[] = []
+  let storedTranslations: Translations = {}
+  const onScreen = new Map<number, number>()
+  const earlier = new Map<number, string>()
 
   let build: (s: Slice) => string
   if (task === 'backTranslate') {
@@ -374,6 +388,10 @@ export async function POST(req: NextRequest) {
         glossary: body.glossary,
         extraInstructions: body.extraInstructions,
         corrections: body.corrections,
+        // From the stored track, read below before any call is made.
+        seconds: s.numbers.map(n => onScreen.get(n) ?? 0),
+        cps: cpsError,
+        context: neighbours(stored, s.numbers, n => earlier.get(n) ?? trackIn(storedTranslations, targetLang)?.find(c => c.index === n)?.text),
       })
   } else {
     return NextResponse.json({ error: 'unknown task' }, { status: 400 })
@@ -409,7 +427,13 @@ export async function POST(req: NextRequest) {
     const sequence = sequenceId ? await getSequence(ctx.orgId, sequenceId) : null
     if (sequenceId && !sequence) return NextResponse.json({ error: 'Unknown sequence' }, { status: 404 })
 
-    const stored = sequence ? readCues(sequence.data).subtitles : []
+    const cues0 = sequence ? readCues(sequence.data) : null
+    stored = cues0?.subtitles ?? []
+    storedTranslations = cues0?.translations ?? {}
+    for (const c of stored) onScreen.set(c.index, cueSeconds(c))
+    for (const b of Array.isArray(body.before) ? body.before : []) {
+      if (Number.isInteger(b?.n) && typeof b?.text === 'string') earlier.set(b.n, b.text)
+    }
     const byNumber = new Map(stored.map(c => [c.index, c.text]))
     const saved = cueNumbers.map(n => byNumber.get(n))
     if (!sequence || saved.some(t => t === undefined)) {
