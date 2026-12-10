@@ -25,7 +25,8 @@
   padding: 2px 8px;
   border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent);
+  /* El acento puro sobre su propio lavado da 3,8:1; con un quinto de tinta, 5:1. */
+  color: color-mix(in srgb, var(--accent) 80%, var(--ink));
   font-family: var(--mono);
   font-size: var(--fs-xs);
 }
@@ -37,56 +38,42 @@
 
 .main { max-width: 1080px; margin: 0 auto; padding: var(--sp-8) var(--sp-4) 72px; }
 
-.grid3 {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: var(--sp-4);
-}
+/* ── La cuenta, en una línea ────────────────────────────────────────────── */
 
-/* ── Las tres tarjetas ──────────────────────────────────────────────────── */
-
-.meterRow { display: flex; justify-content: space-between; margin-bottom: var(--sp-2); }
-/* Una cifra pequeña, en mono, para que las columnas de cifras cuadren. */
-.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-/* Lo que va al final de una cabecera o de una fila. */
-.end { margin-left: auto; }
-.plans { display: inline-block; margin-top: var(--sp-3); }
-
-.figure {
-  font-family: var(--mono);
-  font-size: var(--fs-2xl);
-  font-weight: 500;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -.01em;
-}
-.figureLabel { margin-left: var(--sp-2); color: var(--ink-3); }
-.figureRow { margin-bottom: var(--sp-2); }
-
-.calls { margin-top: var(--sp-2); }
-
-.memberRow {
+/* Lo que se ha usado, quién está y qué se paga, a tamaño de estado: encima del
+   trabajo, no delante. Cada celda se lee de izquierda a derecha —etiqueta,
+   cifra, lo que la matiza, la acción— y, si no cabe, baja entera. */
+.status {
   display: flex;
-  align-items: baseline;
-  gap: var(--sp-2);
-  padding: 3px 0;
+  flex-wrap: wrap;
+  gap: var(--sp-3) var(--sp-8);
+  padding-bottom: var(--sp-4);
+  border-bottom: 1px solid var(--line);
 }
-.memberName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.memberRole { margin-left: auto; flex: none; }
-.moreMembers { padding-top: 3px; }
-.pending { margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--warn); }
+.cell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; }
+.cell > :global(.meter) { width: 96px; }
+.cell > :global(.btn) { margin-left: calc(var(--sp-1) * -1); }
+.value { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: var(--fs-md); color: var(--ink); }
 
-.planName {
+.faces { display: flex; }
+.face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: calc(var(--sp-1) * -1);
+  border: 2px solid var(--s1);
+  border-radius: 50%;
+  background: var(--s3);
   font-family: var(--mono);
-  font-size: var(--fs-2xl);
-  font-weight: 500;
-  color: var(--ink);
-  letter-spacing: -.01em;
+  font-size: var(--fs-xs);
+  color: var(--ink-2);
+  cursor: default;
 }
-.planLine { margin-top: 4px; }
-.status { margin-top: var(--sp-2); }
+.face:first-child { margin-left: 0; }
+.pending { font-size: var(--fs-sm); color: var(--warn); }
 
-.action { margin-top: var(--sp-3); }
 .actionErr { margin-top: var(--sp-2); }
 
 /* ── Proyectos ──────────────────────────────────────────────────────────── */
@@ -95,9 +82,10 @@
   display: flex;
   align-items: baseline;
   gap: var(--sp-3);
-  margin: var(--sp-8) 0 var(--sp-4);
+  margin: var(--sp-6) 0 var(--sp-4);
 }
-.projectsHead h2 { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
+/* El título de la página: lo que se viene a buscar aquí. */
+.projectsHead h1 { margin: 0; font-size: var(--fs-2xl); font-weight: 600; letter-spacing: -.01em; }
 .projectsHead .spacer { margin-left: auto; }
 
 .namingCard { display: flex; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-4); }
@@ -136,7 +124,13 @@
 /* ── Historial ──────────────────────────────────────────────────────────── */
 
 .history { margin-top: var(--sp-8); }
+/* Una fila que se lee y no se abre: sin lavado al pasar el ratón. */
+.historyRow { display: flex; align-items: baseline; gap: var(--sp-2); min-height: 36px; padding: 0 var(--sp-2); font-size: var(--fs-md); }
 .historyMonth { min-width: 140px; color: var(--ink-2); }
+/* Una cifra pequeña, en mono, para que las columnas de cifras cuadren. */
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+/* Lo que va al final de una fila. */
+.end { margin-left: auto; }
 
 @media (max-width: 680px) {
   .main { padding-top: var(--sp-6); }

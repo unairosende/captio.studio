@@ -16,6 +16,7 @@ import { TRIAL } from '@/lib/plans'
 import { LANG_CODES } from '@/lib/providers'
 import { roleLabel } from '@/lib/roles'
 import { formatDuration, formatMonth, type MonthUsage } from '@/lib/usage'
+import { initials } from '@/lib/initials'
 
 import s from './dashboard.module.css'
 
@@ -97,8 +98,6 @@ export default function DashboardClient({
   const thisMonth = usage.find(m => m.month === currentMonth)
 
   const trial = entitlement.status === 'trial' ? entitlement.remaining : null
-  // Uncapped without paying: our own organisations (UNLIMITED_DOMAINS, UNLIMITED_ADDRESSES).
-  const unlimited = !subscription && entitlement.status === 'subscribed'
 
   async function create() {
     const name = newName.trim()
@@ -240,172 +239,106 @@ export default function DashboardClient({
       </header>
 
       <main className={s.main}>
-        <div className={s.grid3}>
-          <div className="card">
-            <div className="card-head">
-              <span className="caps">{trial ? 'Prueba gratuita' : 'Este mes'}</span>
-            </div>
-
+        {/* The account in one line, above the work and not in front of it.
+            Three equal cards used to come first, and at phone width the first
+            project began below the fold. What is used, who is here and what is
+            paid for are still all here — said at the size of a status, not of
+            a headline. The plan only has a cell when there is one to manage:
+            a trial is the first cell already, and an uncapped account has
+            nothing to show but the badge in the bar. */}
+        <section className={s.status} aria-label="La cuenta">
+          <div className={s.cell}>
+            <span className="caps">{trial ? 'Prueba gratuita' : 'Este mes'}</span>
             {trial ? (
               <>
                 {/* One meter, because there is one pool now. Two bars for two
                     limits was how a customer discovered, mid-job, that the one
                     they were not watching had run out. */}
-                <div className={s.meterRow}>
-                  <span className="muted">Material procesado</span>
-                  <span className={`muted ${s.num}`}>
-                    quedan {formatDuration(trial.mediaSeconds)}
-                  </span>
-                </div>
+                <span className={s.value}>quedan {formatDuration(trial.mediaSeconds)}</span>
                 <Meter used={TRIAL.mediaMinutes * 60 - trial.mediaSeconds} total={TRIAL.mediaMinutes * 60} />
-                <a href="/pricing" className={`link ${s.plans}`}>
-                  Ver planes →
-                </a>
+                <a href="/pricing" className="link">Ver planes</a>
+              </>
+            ) : entitlement.status === 'subscribed' && entitlement.monthly ? (
+              <>
+                {/* Minutes of material, which is what the plans are sold in and
+                    what monthlyFrom() counts — not subtitles. A subscriber gets
+                    the same warning here as in the editor's pipeline rather
+                    than meeting the wall on a deadline. */}
+                <span className={s.value}>quedan {formatDuration(entitlement.monthly.remaining * 60)}</span>
+                <Meter used={entitlement.monthly.used} total={entitlement.monthly.limit} />
+                <span className="muted">{formatDuration(thisMonth?.transcribeSeconds ?? 0)} de audio transcrito</span>
               </>
             ) : (
+              /* A plan this build cannot price is left uncapped on purpose, and
+                 a meter would draw a ceiling nobody is enforcing: figures. */
               <>
-                {/* The plan's ceiling, now that there is one to draw. This card
-                    used to show plain figures because nothing enforced the
-                    monthly allowance; lib/entitlement.ts does, so a subscriber
-                    gets the same warning here as in the editor's pipeline
-                    rather than meeting the wall on a deadline.
-
-                    Still absent for a plan this build cannot price — that case
-                    is deliberately left uncapped, and a meter would draw a
-                    ceiling nobody is enforcing. */}
-                {entitlement.status === 'subscribed' && entitlement.monthly ? (
-                  <>
-                    {/* Minutes of material, which is what the plans are sold
-                        in and what monthlyFrom() counts — not subtitles. This
-                        read "Subtítulos traducidos" over a Studio ceiling of
-                        3 000, which is fifty hours of footage and not three
-                        thousand lines; the customer had no way to tell which. */}
-                    <div className={s.meterRow}>
-                      <span className="muted">Material procesado</span>
-                      <span className={`muted ${s.num}`}>
-                        quedan {formatDuration(entitlement.monthly.remaining * 60)}
-                      </span>
-                    </div>
-                    <Meter used={entitlement.monthly.used} total={entitlement.monthly.limit} />
-                  </>
-                ) : (
-                  <div className={s.figureRow}>
-                    <span className={s.figure}>{(thisMonth?.translatedCues ?? 0).toLocaleString('es-ES')}</span>
-                    <span className={s.figureLabel}>subtítulos traducidos</span>
-                  </div>
-                )}
-
-                {/* Audio is not capped: the plans are sold in subtitles and
-                    promise nothing about hours, so this is a figure and not a
-                    meter. */}
-                <div className={s.figureRow}>
-                  <span className={s.figure}>{formatDuration(thisMonth?.transcribeSeconds ?? 0)}</span>
-                  <span className={s.figureLabel}>audio transcrito</span>
-                </div>
-
-                <div className={`muted ${s.calls}`}>
-                  {(thisMonth?.calls ?? 0).toLocaleString('es-ES')} tareas de IA ejecutadas
-                </div>
+                <span className={s.value}>
+                  {(thisMonth?.translatedCues ?? 0).toLocaleString('es-ES')} subtítulos traducidos
+                </span>
+                <span className="muted">
+                  {formatDuration(thisMonth?.transcribeSeconds ?? 0)} de audio transcrito
+                  {' · '}{(thisMonth?.calls ?? 0).toLocaleString('es-ES')} pasadas de IA
+                </span>
               </>
             )}
           </div>
 
-          <div className="card">
-            <div className="card-head">
-              <span className="caps">Equipo</span>
-              <span className={`muted ${s.end}`}>
-                {members.length} {members.length === 1 ? 'persona' : 'personas'}
-              </span>
-            </div>
-
-            {/* The first few, not all of them. A card that grows with the
-                organisation stops being a card — the panel is where the whole
-                list lives, and it is one click away. */}
-            {members.slice(0, 4).map(m => (
-              <div key={m.id} className={s.memberRow}>
-                <span className={s.memberName}>
-                  {m.name || m.email}
-                  {m.user_id === user.id && <span className="muted"> · tú</span>}
+          <div className={s.cell}>
+            <span className="caps">Equipo</span>
+            {/* The first few, by face; the panel is where the whole list lives. */}
+            <span className={s.faces}>
+              {members.slice(0, 4).map(m => (
+                <span key={m.id} className={s.face} title={`${m.name || m.email} · ${roleLabel(m.role)}`}>
+                  {initials(m.name || m.email)}
                 </span>
-                <span className={`muted ${s.memberRole}`}>{roleLabel(m.role)}</span>
-              </div>
-            ))}
-            {members.length > 4 && (
-              <div className={`muted ${s.moreMembers}`}>y {members.length - 4} más</div>
-            )}
-
+              ))}
+            </span>
+            <span className={s.value}>{members.length} {members.length === 1 ? 'persona' : 'personas'}</span>
             {pendingInvitations > 0 && (
-              <div className={s.pending}>
+              <span className={s.pending}>
                 {pendingInvitations} invitación{pendingInvitations === 1 ? '' : 'es'} sin aceptar
-              </div>
+              </span>
             )}
-
-            <button className={`btn ${s.action}`} onClick={() => setTeam(true)}>
+            <button className="btn btn-quiet" onClick={() => setTeam(true)}>
               {user.role === 'member' ? 'Ver equipo' : 'Gestionar equipo'}
             </button>
           </div>
 
-          <div className="card">
-            <div className="card-head">
+          {subscription && (
+            <div className={s.cell}>
               <span className="caps">Plan</span>
-            </div>
-
-            <div className={s.planName}>
-              {subscription ? subscription.plan : unlimited ? 'Ilimitado' : 'Prueba gratuita'}
-            </div>
-
-            {subscription ? (
-              <>
-                <div className={`muted ${s.planLine}`}>
-                  {members.length} de {subscription.seats} plaza{subscription.seats === 1 ? '' : 's'} usadas
-                </div>
-                {(subscription.cancelAt ?? subscription.currentPeriodEnd) && (
-                  <div className={`muted ${s.planLine}`}>
-                    {/* Formatted in UTC on purpose: the same instant rendered in
-                        the server's timezone and again in the reader's is two
-                        different strings, and React calls that a hydration
-                        mismatch on a date nobody was reading that closely. */}
-                    {subscription.cancelAt ? 'Termina el' : 'Renueva el'}{' '}
-                    {new Date((subscription.cancelAt ?? subscription.currentPeriodEnd)!).toLocaleDateString('es-ES', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                      timeZone: 'UTC',
-                    })}
-                  </div>
-                )}
-                {subscription.status !== 'active' && (
-                  <div className={`err ${s.status}`}>Estado: {subscription.status}</div>
-                )}
-              </>
-            ) : unlimited ? (
-              <div className={`muted ${s.planLine}`}>
-                Cuenta del equipo: sin tope de material.
-              </div>
-            ) : (
-              <div className={`muted ${s.planLine}`}>
-                Sin tarjeta registrada, y nada caduca — la prueba es una
-                cantidad, no una quincena.
-              </div>
-            )}
-
-            {subscription && user.role !== 'member' ? (
-              <>
-                <button className={`btn ${s.action}`} disabled={portalBusy} onClick={() => void manageBilling()}>
-                  {portalBusy ? 'Abriendo…' : 'Gestionar facturación'}
+              <span className={s.value}>{subscription.plan}</span>
+              <span className="muted">
+                {members.length} de {subscription.seats} plaza{subscription.seats === 1 ? '' : 's'}
+                {(subscription.cancelAt ?? subscription.currentPeriodEnd) && <>
+                  {' · '}
+                  {/* Formatted in UTC on purpose: the same instant rendered in
+                      the server's timezone and again in the reader's is two
+                      different strings, and React calls that a hydration
+                      mismatch on a date nobody was reading that closely. */}
+                  {subscription.cancelAt ? 'termina el' : 'renueva el'}{' '}
+                  {new Date((subscription.cancelAt ?? subscription.currentPeriodEnd)!).toLocaleDateString('es-ES', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                    timeZone: 'UTC',
+                  })}
+                </>}
+              </span>
+              {subscription.status !== 'active' && <span className="err">Estado: {subscription.status}</span>}
+              {user.role !== 'member' && (
+                <button className="btn btn-quiet" disabled={portalBusy} aria-busy={portalBusy || undefined}
+                  onClick={() => void manageBilling()}>
+                  Gestionar facturación
                 </button>
-                {portalError && <div className={`err ${s.actionErr}`}>{portalError}</div>}
-              </>
-            ) : !subscription && !unlimited ? (
-              <a href="/pricing" className={`btn ${s.action}`}>
-                Suscribirse
-              </a>
-            ) : null}
-          </div>
-        </div>
+              )}
+              {portalError && <span className="err">{portalError}</span>}
+            </div>
+          )}
+        </section>
 
         <div className={s.projectsHead}>
-          <h2>Proyectos</h2>
+          <h1>Proyectos</h1>
           <span className="muted">{projects.length}</span>
           <div className={s.spacer} />
           <button className="btn btn-primary btn-lg" disabled={naming} onClick={() => setNaming(true)}>
@@ -476,7 +409,7 @@ export default function DashboardClient({
               <span className="caps">Historial de uso</span>
             </div>
             {usage.map(m => (
-              <div key={m.month} className="row">
+              <div key={m.month} className={s.historyRow}>
                 <span className={s.historyMonth}>{formatMonth(m.month)}</span>
                 <span className={`muted ${s.num}`}>
                   {formatDuration(m.transcribeSeconds)} de audio
