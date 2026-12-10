@@ -172,7 +172,7 @@ export default function DashboardClient({
       project.sequence_count === 0
         ? 'No tiene nada dentro.'
         : `Sus ${project.sequence_count} secuencia${project.sequence_count === 1 ? '' : 's'} se van con él, y sus comentarios.`
-    if (!confirm(`¿Eliminar «${project.name}»? ${inside}`)) return
+    if (!confirm(`¿Borrar «${project.name}»? ${inside}`)) return
 
     setBusyId(project.id)
     setError(null)
@@ -330,7 +330,7 @@ export default function DashboardClient({
                   Gestionar facturación
                 </button>
               )}
-              {portalError && <span className="err">{portalError}</span>}
+              {portalError && <span className="err" role="alert">{portalError}</span>}
             </div>
           )}
         </section>
@@ -344,7 +344,7 @@ export default function DashboardClient({
           </button>
         </div>
 
-        {error && <div className={`err ${s.actionErr}`}>{error}</div>}
+        {error && <div className={`err ${s.actionErr}`} role="alert">{error}</div>}
 
         {naming && nameField}
 
@@ -389,8 +389,9 @@ export default function DashboardClient({
                     onClick={() => void duplicate(p)}>
                     Duplicar
                   </button>
-                  <button className="btn btn-danger" disabled={busyId === p.id} onClick={() => void remove(p)}>
-                    {busyId === p.id ? 'Eliminando…' : 'Eliminar'}
+                  <button className="btn btn-danger" disabled={busyId === p.id} aria-busy={busyId === p.id || undefined}
+                    onClick={() => void remove(p)}>
+                    Borrar
                   </button>
                 </div>
               </div>
@@ -430,7 +431,8 @@ function Meter({ used, total }: { used: number; total: number }) {
   const spent = Math.min(100, Math.round((used / total) * 100))
   const state = spent >= 100 ? 'none' : spent >= 80 ? 'low' : ''
   return (
-    <div className="meter">
+    <div className="meter" role="meter" aria-label="Gastado" aria-valuemin={0} aria-valuemax={100} aria-valuenow={spent}
+      aria-valuetext={`${spent} % gastado`}>
       <div className={`meter-fill ${state}`} style={{ width: `${spent}%` }} />
     </div>
   )

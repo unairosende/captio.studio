@@ -58,6 +58,8 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
   const router = useRouter()
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Said under the client picker, where it was chosen; the page's own error is far above it.
+  const [clientError, setClientError] = useState<string | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [copying, setCopying] = useState(false)
   const [draftName, setDraftName] = useState(project.name)
@@ -95,12 +97,12 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
   /** File the project under a client, or under nobody. The page reloads with its glossary. */
   async function assign(clientId: string | null) {
     setAssigning(true)
-    setError(null)
+    setClientError(null)
     const r = await send(`/api/projects/${project.id}`, { clientId }, 'PATCH')
     setAssigning(false)
 
     if (!r.ok) {
-      setError(r.error)
+      setClientError(r.error)
       return
     }
     router.refresh()
@@ -150,11 +152,11 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
     if (!name) return
 
     setAssigning(true)
-    setError(null)
+    setClientError(null)
     const r = await send<{ client: { id: string } }>('/api/clients', { name })
     if (!r.ok) {
       setAssigning(false)
-      setError(r.error)
+      setClientError(r.error)
       return
     }
     setNaming(false)
@@ -195,50 +197,53 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
 
   /** Who the project is for; picked under «Terminología», where it decides whether there is a client's glossary. */
   const clientPicker = (
-    <div className={s.client}>
-      <div className={`select-wrap ${s.pick}`}>
-        <select
-          className="field"
-          aria-label="Cliente"
-          value={naming ? NEW_CLIENT : project.client_id ?? ''}
-          disabled={assigning}
-          aria-busy={assigning || undefined}
-          onChange={e => {
-            if (e.target.value === NEW_CLIENT) { setNaming(true); return }
-            setNaming(false)
-            void assign(e.target.value || null)
-          }}
-        >
-          <option value="">Sin cliente</option>
-          {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          <option value={NEW_CLIENT}>Nuevo cliente…</option>
-        </select>
-      </div>
-      {naming && (
-        <>
-          <input
-            className={`field appear ${s.pick}`}
-            autoFocus
-            value={clientName}
-            placeholder="Nombre del cliente"
-            aria-label="Nombre del cliente nuevo"
-            onChange={e => setClientName(e.target.value)}
-            onKeyDown={e => {
-              if (e.key === 'Enter') { e.preventDefault(); void createClient() }
-              if (e.key === 'Escape') { setNaming(false); setClientName('') }
-            }}
-          />
-          <button
-            className="btn btn-primary"
-            disabled={!clientName.trim() || assigning}
+    <>
+      <div className={s.client}>
+        <div className={`select-wrap ${s.pick}`}>
+          <select
+            className="field"
+            aria-label="Cliente"
+            value={naming ? NEW_CLIENT : project.client_id ?? ''}
+            disabled={assigning}
             aria-busy={assigning || undefined}
-            onClick={() => void createClient()}
+            onChange={e => {
+              if (e.target.value === NEW_CLIENT) { setNaming(true); return }
+              setNaming(false)
+              void assign(e.target.value || null)
+            }}
           >
-            Crear
-          </button>
-        </>
-      )}
-    </div>
+            <option value="">Sin cliente</option>
+            {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <option value={NEW_CLIENT}>Nuevo cliente…</option>
+          </select>
+        </div>
+        {naming && (
+          <>
+            <input
+              className={`field appear ${s.pick}`}
+              autoFocus
+              value={clientName}
+              placeholder="Nombre del cliente"
+              aria-label="Nombre del cliente nuevo"
+              onChange={e => setClientName(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') { e.preventDefault(); void createClient() }
+                if (e.key === 'Escape') { setNaming(false); setClientName('') }
+              }}
+            />
+            <button
+              className="btn btn-primary"
+              disabled={!clientName.trim() || assigning}
+              aria-busy={assigning || undefined}
+              onClick={() => void createClient()}
+            >
+              Crear
+            </button>
+          </>
+        )}
+      </div>
+      {clientError && <div className="err" role="alert">{clientError}</div>}
+    </>
   )
 
   return (
@@ -285,7 +290,7 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
           {projectLangs(project) && ` · ${projectLangs(project)}`}
         </div>
 
-        {error && <div className={`err ${s.err}`}>{error}</div>}
+        {error && <div className={`err ${s.err}`} role="alert">{error}</div>}
 
         {/* ── Secuencias ─────────────────────────────────────────────────── */}
         <div className={s.sectionHead}>
@@ -409,7 +414,6 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
             hint="Cada secuencia de este proyecto traduce estos términos igual; sin traducción, el término se queda tal cual. La transcripción los espera y corrige sus variantes mal escritas."
             initial={project.glossary ?? []}
             url={`/api/projects/${project.id}`}
-            onError={setError}
           />
         )}
         {scope === 'client' && (client ? (
@@ -420,7 +424,6 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
             hint={`Lo heredan todos los proyectos de ${client.name}. Si un término coincide, gana el del proyecto.`}
             initial={client.glossary ?? []}
             url={`/api/clients/${client.id}`}
-            onError={setError}
           >
             {clientPicker}
           </GlossaryCard>
@@ -438,7 +441,6 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
             hint={`Lo heredan todos los proyectos de ${org.name}, sea cual sea su cliente. Si un término coincide, gana el del proyecto o el del cliente.`}
             initial={org.glossary}
             url="/api/organization/glossary"
-            onError={setError}
           />
         )}
 
@@ -491,18 +493,19 @@ const NEW_CLIENT = 'new'
  * Saved on blur rather than on every keystroke — these lists are shared, and a
  * PATCH per character would be a fight between two people typing at once.
  */
-function GlossaryCard({ hint, initial, url, onError, children }: {
+function GlossaryCard({ hint, initial, url, children }: {
   hint: string
   initial: GlossaryEntry[]
   /** Where it is saved: a project, a client or the organisation. All take `{ glossary }`. */
   url: string
-  onError: (message: string | null) => void
   /** Drawn above the list: the client picker, on the client's glossary. */
   children?: ReactNode
 }) {
   const [terms, setTerms] = useState(initial)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  // Under the list that failed to save, not at the top of a long page.
+  const [error, setError] = useState<string | null>(null)
   // "Guardado" is news, not a state: it says so for a moment and gives the count back.
   useEffect(() => {
     if (!saved) return
@@ -514,7 +517,7 @@ function GlossaryCard({ hint, initial, url, onError, children }: {
     setTerms(next)
     setSaving(true)
     setSaved(false)
-    onError(null)
+    setError(null)
 
     // Blank rows are dropped server-side; sending them keeps the row on
     // screen while somebody is still typing into it.
@@ -522,7 +525,7 @@ function GlossaryCard({ hint, initial, url, onError, children }: {
     setSaving(false)
 
     if (!r.ok) {
-      onError(r.error)
+      setError(r.error)
       return
     }
     setSaved(true)
@@ -540,6 +543,7 @@ function GlossaryCard({ hint, initial, url, onError, children }: {
         </span>
       </div>
       <GlossaryRows entries={terms} onChange={setTerms} onCommit={next => void save(next)} />
+      {error && <div className="err" role="alert">{error}</div>}
       <button className={`btn ${s.add}`} onClick={() => setTerms([...terms, { term: '', translation: '' }])}>Añadir término</button>
     </div>
   )

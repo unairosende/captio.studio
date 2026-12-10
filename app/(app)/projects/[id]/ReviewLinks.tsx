@@ -112,25 +112,29 @@ export default function ReviewLinks({ projectId, initial, refusal }: Props) {
           Un enlace abre todas las secuencias de este proyecto a quien lo tenga. Caduca a los {REVIEW_LINK_EXPIRY_DAYS} días.
         </div>
 
-        <div className={s.newLink}>
-          <input
-            className="field"
-            value={label}
-            onChange={e => setLabel(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void create() } }}
-            placeholder="¿Para quién? — p. ej. ACME · ronda 1"
-            aria-label="Nombre del enlace"
-            maxLength={80}
-          />
-          <label className={s.check}>
-            <input type="checkbox" checked={canEdit} onChange={e => setCanEdit(e.target.checked)} />
-            puede corregir el texto
-          </label>
-          <button className="btn" onClick={() => void create()} disabled={busy || !!projectRefusal} aria-busy={busy || undefined}
-            title={projectRefusal ?? undefined}>Nuevo enlace</button>
-        </div>
+        {/* Who may not make one is told so in words, not with a form that does
+            nothing: a disabled button takes no pointer, so a reason in its title
+            never shows. */}
+        {projectRefusal ? <div className={s.hint}>{projectRefusal}</div> : (
+          <div className={s.newLink}>
+            <input
+              className="field"
+              value={label}
+              onChange={e => setLabel(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void create() } }}
+              placeholder="¿Para quién? — p. ej. ACME · ronda 1"
+              aria-label="Nombre del enlace"
+              maxLength={80}
+            />
+            <label className={s.check}>
+              <input type="checkbox" checked={canEdit} onChange={e => setCanEdit(e.target.checked)} />
+              puede corregir el texto
+            </label>
+            <button className="btn" onClick={() => void create()} disabled={busy} aria-busy={busy || undefined}>Nuevo enlace</button>
+          </div>
+        )}
 
-        {error && <div className="err">{error}</div>}
+        {error && <div className="err" role="alert">{error}</div>}
 
         {urlToCopy && (
           <div>
@@ -168,8 +172,10 @@ export default function ReviewLinks({ projectId, initial, refusal }: Props) {
                       {copied === link.id ? <span key="copied" className="appear">Copiado</span> : 'Copiar enlace'}
                     </span>
                   </button>
-                  <button className="btn btn-danger" onClick={() => void revoke(link)} disabled={!!refusal(link.sequence_id)}
-                    title={refusal(link.sequence_id) ?? undefined}>Revocar</button>
+                  {/* Only for whoever may, as «Borrar» on a sequence. */}
+                  {!refusal(link.sequence_id) && (
+                    <button className="btn btn-danger" onClick={() => void revoke(link)}>Revocar</button>
+                  )}
                 </>
               )}
             </div>

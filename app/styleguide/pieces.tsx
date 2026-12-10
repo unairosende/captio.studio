@@ -476,7 +476,7 @@ export function Pieces() {
             <div className="card-foot">
               <time>hace 2 horas</time>
               <button className="btn btn-quiet">Duplicar</button>
-              <button className="btn btn-danger">Eliminar</button>
+              <button className="btn btn-danger">Borrar</button>
             </div>
           </div>
         )}

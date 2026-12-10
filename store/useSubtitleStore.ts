@@ -469,7 +469,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
       return { playback }
     }),
   sequenceId: null,
-  sequenceName: 'Untitled',
+  sequenceName: 'Sin título',
   me: null,
   members: [],
   admin: { id: null, name: null },
@@ -557,7 +557,7 @@ export const useSubtitleStore = create<AppState>((set, get) => ({
     projectId: project.id,
     projectName: project.name,
     sequenceId: null,
-    sequenceName: 'Untitled',
+    sequenceName: 'Sin título',
     sequenceVersion: null,
     // Whoever starts it makes it, so administers it (lib/db/sequences.ts createSequence).
     admin: { id: st.me?.id ?? null, name: st.me?.name ?? null },
