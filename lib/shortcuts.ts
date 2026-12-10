@@ -80,6 +80,14 @@ export const SHORTCUTS: ShortcutGroup[] = [
     ],
   },
   {
+    title: 'El visor maximizado',
+    items: [
+      { keys: 'Arrastrar el borde', does: 'Repartir el ancho entre la tabla y la imagen' },
+      { keys: '← →', does: 'En el borde, lo mismo; con ⇧, a saltos' },
+      { keys: 'Doble clic · ⏎', does: 'En el borde, volver al ancho automático' },
+    ],
+  },
+  {
     title: 'La onda',
     items: [
       { keys: 'Clic', does: 'Llevar el cabezal ahí; sobre un cue, además, seleccionarlo' },

@@ -63,9 +63,11 @@ function readTable(): number | null {
   }
 }
 
-function writeTable(width: number) {
+/** null: back to the width that follows the window's. */
+function writeTable(width: number | null) {
   try {
-    localStorage.setItem(TABLE_KEY, String(width))
+    if (width) localStorage.setItem(TABLE_KEY, String(width))
+    else localStorage.removeItem(TABLE_KEY)
   } catch {}
 }
 
@@ -88,7 +90,8 @@ function fit(spot: Spot, height: number): Spot {
  * anywhere on screen, and made bigger or smaller from its top-left corner,
  * the one that faces the table when it sits in its usual place. Maximised it
  * takes most of the width, the table narrowed to one language at its left;
- * its left edge is dragged, or moved with the arrows, to share it out.
+ * its left edge is dragged, or moved with the arrows, to share it out, and
+ * a double click or ⏎ on it gives the table back the width it had to begin.
  * Folded it stays in the tree: the <video> inside is
  * the timeline's clock, and keeps sounding.
  */
@@ -112,8 +115,14 @@ export default function Viewer({ mode, onMode, onScreen }: {
   // Set on the grid from here rather than held by the editor: a drag then
   // re-renders the viewer, not a table of a thousand rows on every move.
   useEffect(() => {
-    if (table) ref.current?.parentElement?.style.setProperty('--table-w', `${table}px`)
+    const grid = ref.current?.parentElement
+    if (table) grid?.style.setProperty('--table-w', `${table}px`)
+    else grid?.style.removeProperty('--table-w')
   }, [table])
+  const resetTable = () => {
+    setTable(null)
+    writeTable(null)
+  }
   /** The table's width now — the grid's third column — and the most it may take, leaving the picture its share. */
   const tableNow = () => {
     const el = ref.current!
@@ -126,6 +135,7 @@ export default function Viewer({ mode, onMode, onScreen }: {
     return w
   }
   const onTableKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Enter') { e.preventDefault(); resetTable(); return }
     const d = (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0) * (e.shiftKey ? LEAP : STEP)
     if (!d) return
     e.preventDefault()
@@ -244,7 +254,7 @@ export default function Viewer({ mode, onMode, onScreen }: {
           aria-label="Ancho de la tabla"
           aria-valuemin={MIN_TABLE}
           aria-valuenow={table ?? undefined}
-          aria-keyshortcuts="ArrowLeft ArrowRight"
+          aria-keyshortcuts="ArrowLeft ArrowRight Enter"
           tabIndex={0}
           onPointerDown={e => {
             if (e.button !== 0) return
@@ -257,6 +267,7 @@ export default function Viewer({ mode, onMode, onScreen }: {
           }}
           onPointerUp={endEdge}
           onPointerCancel={endEdge}
+          onDoubleClick={resetTable}
           onKeyDown={onTableKey}
         />
       )}
