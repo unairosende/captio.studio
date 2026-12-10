@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { api, send } from '@/lib/api'
 import { REVIEW_LINK_EXPIRY_DAYS } from '@/lib/auth/expiry'
@@ -47,6 +47,12 @@ export default function ReviewLinks({ projectId, initial, refusal }: Props) {
   const [error, setError] = useState<string | null>(null)
   /** Which link's URL was last copied, so the button can say so. */
   const [copied, setCopied] = useState<string | null>(null)
+  // Said for a moment, then the button is a button again: a second copy should look possible.
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(null), 1500)
+    return () => clearTimeout(t)
+  }, [copied])
   /** Shown when the clipboard is refused: the URL itself, to copy by hand. */
   const [urlToCopy, setUrlToCopy] = useState<string | null>(null)
 
@@ -158,7 +164,9 @@ export default function ReviewLinks({ projectId, initial, refusal }: Props) {
               {status === 'active' && (
                 <>
                   <button className="btn" onClick={() => void copy(link)} title="Copiar el enlace de revisión">
-                    {copied === link.id ? 'Copiado' : 'Copiar enlace'}
+                    <span aria-live="polite">
+                      {copied === link.id ? <span key="copied" className="appear">Copiado</span> : 'Copiar enlace'}
+                    </span>
                   </button>
                   <button className="btn btn-danger" onClick={() => void revoke(link)} disabled={!!refusal(link.sequence_id)}
                     title={refusal(link.sequence_id) ?? undefined}>Revocar</button>

@@ -162,9 +162,11 @@ export default function StyleguidePage() {
             <p>Rejilla de 4. Tres radios que se distinguen a simple vista: fichas, controles,
             paneles. Dos sombras: una corta que asienta controles y tarjetas, y otra para lo que
             flota. Dos duraciones, 150 y 180 ms, saliendo
-            rápido: lo que aparece encima entra en su sitio, la fila que acaba de ocupar uno lo
-            dice un momento, y lo que espera gira. Nada más se mueve; y nada de esto si el
-            sistema pide menos movimiento.</p>
+            rápido: lo que aparece encima entra en su sitio, y lo que aparece en su sitio —un
+            campo en línea, un «Guardado»— sube 4 px con <code>.appear</code>; la fila o la
+            tarjeta que acaba de ocupar uno lo dice un momento; lo que se abre responde entero
+            al ratón; y lo que espera gira.
+            Nada más se mueve, y nada de esto si el sistema pide menos movimiento.</p>
 
           </div>
           <div>

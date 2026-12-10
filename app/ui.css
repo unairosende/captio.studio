@@ -42,8 +42,13 @@ button, input, select, textarea { font-family: inherit; }
 .overlay { animation: fade var(--t-fast) var(--ease-out); }
 .panel, .palette, .menu { animation: rise var(--t-base) var(--ease-out); }
 /* La fila que acaba de ocupar un sitio — nacida de un corte, o subida por un
-   borrado — lo dice un momento con el lavado de selección, y se apaga sola. */
-.cue[data-born] { animation: settle .6s var(--ease-out); }
+   borrado — lo dice un momento con el lavado de selección, y se apaga sola. La
+   tarjeta recién llegada a su rejilla —un proyecto duplicado— igual. */
+.cue[data-born], .card[data-born] { animation: settle .6s var(--ease-out); }
+/* Lo que aparece en su sitio y no encima: un campo en línea, un «Guardado».
+   Entra como un panel. Aquí y no en el módulo de cada pantalla, porque un
+   módulo renombra los keyframes que nombra y se quedaría sin animación. */
+.appear { animation: rise var(--t-base) var(--ease-out); }
 
 /* ── Etiquetas y atajos ──────────────────────────────────────────────────── */
 
@@ -954,6 +959,6 @@ textarea.field { height: auto; min-height: calc(var(--ctl) * 2); padding: var(--
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
   .skeleton, .meter[aria-busy="true"] .meter-fill,
-  .overlay, .panel, .palette, .menu, .cue[data-born] { animation: none; }
+  .overlay, .panel, .palette, .menu, .cue[data-born], .card[data-born], .appear { animation: none; }
 }
 

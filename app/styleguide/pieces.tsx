@@ -459,7 +459,7 @@ export function Pieces() {
 
       <Grid
         title="Tarjeta que se abre"
-        note={<>Un proyecto en el panel, una secuencia en su proyecto. La tarjeta es un enlace a lo que lleva; al pasar el ratón responde entera —el borde se marca, el área se lava, la flecha llega— y no se eleva, porque no flota. El pie es lo que se hace sin entrar: cuándo se tocó, y sus acciones; borrar está en tinta hasta que el ratón llega a él.</>}
+        note={<>Un proyecto en el panel, una secuencia en su proyecto. La tarjeta es un enlace a lo que lleva; al pasar el ratón responde entera —el borde se marca, el área se lava, la flecha llega— y no se eleva, porque no flota. La que acaba de llegar a la rejilla, un duplicado, lo dice con el lavado de selección (data-born). El pie es lo que se hace sin entrar: cuándo se tocó, y sus acciones; borrar está en tinta hasta que el ratón llega a él.</>}
         na={{ deshabilitado: 'no: lo que no se puede abrir no se dibuja así', cargando: 'cargando es el esqueleto', error: 'lo dice su contenido' }}
         wide
       >

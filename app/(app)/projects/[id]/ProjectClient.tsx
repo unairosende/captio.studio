@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { ago } from '@/lib/ago'
 import { api, send } from '@/lib/api'
@@ -206,7 +206,7 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
         <div className={s.title}>
           {renaming ? (
             <input
-              className={`field ${s.rename}`}
+              className={`field appear ${s.rename}`}
               autoFocus
               value={draftName}
               aria-label="Nombre del proyecto"
@@ -309,7 +309,7 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
             {naming && (
               <>
                 <input
-                  className={`field ${s.pick}`}
+                  className={`field appear ${s.pick}`}
                   autoFocus
                   value={clientName}
                   placeholder="Nombre del cliente"
@@ -477,6 +477,12 @@ function GlossaryCard({ title, hint, initial, url, onError }: {
   const [terms, setTerms] = useState(initial)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  // "Guardado" is news, not a state: it says so for a moment and gives the count back.
+  useEffect(() => {
+    if (!saved) return
+    const t = setTimeout(() => setSaved(false), 2000)
+    return () => clearTimeout(t)
+  }, [saved])
 
   async function save(next: GlossaryEntry[]) {
     setTerms(next)
@@ -501,8 +507,10 @@ function GlossaryCard({ title, hint, initial, url, onError }: {
       <div className={s.sectionHead}>
         <h2>{title}</h2>
         <span className={s.spacer} />
-        <span className="muted">
-          {saving ? 'Guardando…' : saved ? 'Guardado' : `${terms.length} ${terms.length === 1 ? 'término' : 'términos'}`}
+        <span className="muted" aria-live="polite">
+          {saving ? 'Guardando…' : saved
+            ? <span key="saved" className="appear">Guardado</span>
+            : `${terms.length} ${terms.length === 1 ? 'término' : 'términos'}`}
         </span>
       </div>
       <div className={`card ${s.stack}`}>

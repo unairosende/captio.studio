@@ -83,6 +83,8 @@ export default function DashboardClient({
    */
   const [naming, setNaming] = useState(false)
   const [newName, setNewName] = useState('')
+  /** The projects that were here when the page was drawn: one that is not arrived since — a copy — and says so. */
+  const [known] = useState(() => new Set(projects.map(p => p.id)))
 
   /**
    * This month by name, not by position.
@@ -142,7 +144,7 @@ export default function DashboardClient({
 
   /** The field, wherever it is shown — under the heading, or in the empty state. */
   const nameField = (
-    <div className={`card ${s.namingCard}`}>
+    <div className={`card appear ${s.namingCard}`}>
       <input
         className={`field ${s.namingField}`}
         autoFocus
@@ -433,7 +435,7 @@ export default function DashboardClient({
         ) : (
           <div className={s.projectsGrid}>
             {projects.map(p => (
-              <div key={p.id} className="card">
+              <div key={p.id} className="card" data-born={!known.has(p.id) || undefined}>
                 {/* A link, not a button that pushes: the way in answers the
                     keyboard, opens in a new tab with ⌘-clic, and is prefetched. */}
                 <Link href={`/projects/${p.id}`} className="card-open">
