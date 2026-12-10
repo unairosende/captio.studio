@@ -164,6 +164,10 @@
   background: var(--s1);
   animation: spin .6s linear infinite;
 }
+/* El mismo giro que el de ui.css, declarado aquí: un módulo renombra cada
+   nombre de animación que usa, y sin unos keyframes propios este apuntaba a
+   uno que no existe y el punto no giraba. */
+@keyframes spin { to { transform: rotate(360deg); } }
 
 /* La barra lateral: los mandos del paso abierto, o la sección. Se queda
    hasta que se pliega; el trabajo que lanza se ve aquí mientras dura. */
