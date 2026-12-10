@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Other Claude sessions' checkouts: another copy of the repo, not this one.
+    ".claude/worktrees/**",
   ]),
 ]);
 
