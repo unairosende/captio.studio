@@ -494,9 +494,26 @@
 
 /* Maximizado: la imagen se queda casi todo el ancho y la tabla, en un
    solo idioma, se estrecha a su izquierda para corregir mirándola; sus
-   pestañas cambian de idioma. La imagen cabe entera en el sitio que quede. */
-.editor[data-viewer="max"]:not([data-empty]) { grid-template-columns: 44px auto clamp(480px, 40vw, 720px) minmax(0, 1fr); }
-.editor[data-viewer="max"] .viewer { width: auto; }
+   pestañas cambian de idioma. La imagen cabe entera en el sitio que quede.
+   El borde entre las dos se arrastra (--table-w, que pone Viewer.tsx); una
+   ventana que encoge no le quita a la imagen sus 320 px, salvo lo que ocupe
+   la barra lateral si está abierta. */
+.editor[data-viewer="max"]:not([data-empty]) {
+  grid-template-columns: 44px auto min(var(--table-w, clamp(480px, 40vw, 720px)), 100% - 44px - 320px) minmax(0, 1fr);
+}
+.editor[data-viewer="max"] .viewer { width: auto; position: relative; }
+.edge {
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  z-index: 1;
+  cursor: col-resize;
+  touch-action: none;
+}
+.edge:hover { background: var(--line-2); }
+.edge:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .editor[data-viewer="max"] .keys { display: none; }
 .editor[data-viewer="max"] .viewerScreen { overflow: hidden; container-type: size; display: grid; place-items: center; }
 .editor[data-viewer="max"] .viewerScreen > :global(.picture) { width: min(100cqw, 100cqh * 16 / 9); }

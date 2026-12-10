@@ -48,6 +48,27 @@ function writeSpot(spot: Spot) {
   } catch {}
 }
 
+/** The table's width beside the maximised viewer, kept like the spot. */
+const TABLE_KEY = 'captio.table'
+const MIN_TABLE = 360
+/** What the picture keeps however wide the table is dragged. */
+const MIN_PICTURE = 320
+
+function readTable(): number | null {
+  try {
+    const v = Number(localStorage.getItem(TABLE_KEY))
+    return v > 0 ? v : null
+  } catch {
+    return null
+  }
+}
+
+function writeTable(width: number) {
+  try {
+    localStorage.setItem(TABLE_KEY, String(width))
+  } catch {}
+}
+
 /** Kept whole inside the window. `height` is what the box will measure at this width. */
 function fit(spot: Spot, height: number): Spot {
   const width = Math.round(Math.min(Math.max(spot.width, MIN_W), window.innerWidth - 2 * EDGE))
@@ -66,7 +87,8 @@ function fit(spot: Spot, height: number): Spot {
  * of its own: carried by its bar — or by the grip in it, with the arrows —
  * anywhere on screen, and made bigger or smaller from its top-left corner,
  * the one that faces the table when it sits in its usual place. Maximised it
- * takes most of the width, the table narrowed to one language at its left.
+ * takes most of the width, the table narrowed to one language at its left;
+ * its left edge is dragged, or moved with the arrows, to share it out.
  * Folded it stays in the tree: the <video> inside is
  * the timeline's clock, and keeps sounding.
  */
@@ -83,6 +105,41 @@ export default function Viewer({ mode, onMode, onScreen }: {
 
   const grab = useRef<{ x: number; y: number; from: Spot } | null>(null)
   const floating = mode === 'float'
+
+  // Same as the spot: never drawn on the first render, which is never the maximised viewer.
+  const [table, setTable] = useState<number | null>(() => (typeof window === 'undefined' ? null : readTable()))
+  const edge = useRef<{ x: number; from: number; max: number; to?: number } | null>(null)
+  // Set on the grid from here rather than held by the editor: a drag then
+  // re-renders the viewer, not a table of a thousand rows on every move.
+  useEffect(() => {
+    if (table) ref.current?.parentElement?.style.setProperty('--table-w', `${table}px`)
+  }, [table])
+  /** The table's width now — the grid's third column — and the most it may take, leaving the picture its share. */
+  const tableNow = () => {
+    const el = ref.current!
+    const from = parseFloat(getComputedStyle(el.parentElement!).gridTemplateColumns.split(' ')[2])
+    return { from, max: from + el.offsetWidth - MIN_PICTURE }
+  }
+  const widen = (width: number, max: number) => {
+    const w = Math.round(Math.min(Math.max(width, MIN_TABLE), max))
+    setTable(w)
+    return w
+  }
+  const onTableKey = (e: KeyboardEvent<HTMLElement>) => {
+    const d = (e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0) * (e.shiftKey ? LEAP : STEP)
+    if (!d) return
+    e.preventDefault()
+    const { from, max } = tableNow()
+    writeTable(widen(from + d, max))
+  }
+  const endEdge = (e: PointerEvent<HTMLElement>) => {
+    const g = edge.current
+    if (!g) return
+    edge.current = null
+    e.currentTarget.releasePointerCapture(e.pointerId)
+    // From the drag, not from state: the last move may not have rendered yet.
+    if (g.to) writeTable(g.to)
+  }
 
   /** Where it is now; measured, for the first move out of its default corner. */
   const current = (): Spot => {
@@ -179,6 +236,30 @@ export default function Viewer({ mode, onMode, onScreen }: {
         <button className="btn btn-quiet btn-icon" aria-label="Plegar el visor" onClick={() => onMode('folded')}><PanelRightIcon /></button>
       </div>
       <div ref={onScreen} className={s.viewerScreen} />
+      {mode === 'max' && (
+        <div
+          className={s.edge}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Ancho de la tabla"
+          aria-valuemin={MIN_TABLE}
+          aria-valuenow={table ?? undefined}
+          aria-keyshortcuts="ArrowLeft ArrowRight"
+          tabIndex={0}
+          onPointerDown={e => {
+            if (e.button !== 0) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            edge.current = { x: e.clientX, ...tableNow() }
+          }}
+          onPointerMove={e => {
+            const g = edge.current
+            if (g) g.to = widen(g.from + e.clientX - g.x, g.max)
+          }}
+          onPointerUp={endEdge}
+          onPointerCancel={endEdge}
+          onKeyDown={onTableKey}
+        />
+      )}
       {floating && (
         <div
           className={s.corner}
