@@ -135,4 +135,7 @@
 @media (max-width: 680px) {
   .main { padding-top: var(--sp-6); }
   .org, .email { display: none; }
+  /* El mes en su línea y las cifras debajo: las tres juntas no caben. */
+  .historyRow { flex-wrap: wrap; row-gap: 0; padding-block: var(--sp-1); }
+  .historyMonth { flex-basis: 100%; }
 }

@@ -27,6 +27,7 @@
 
 .sectionHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--sp-3);
   margin: var(--sp-8) 0 var(--sp-4);
@@ -49,7 +50,9 @@
 /* ── Revisión del cliente ───────────────────────────────────────────────── */
 
 /* Lo que la tarjeta apila —texto, formulario, aviso, enlaces— a un mismo paso. */
-.stack { display: grid; gap: var(--sp-3); }
+/* minmax(0, …): sin él, la columna crece hasta lo que pida su hijo más ancho
+   (una fila del glosario, un enlace) y la página se sale de un móvil. */
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
 .newLink { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .newLink > :global(.field) { flex: 1; min-width: 200px; }
 .check { display: flex; align-items: center; gap: 6px; font-size: var(--fs-md); color: var(--ink-2); white-space: nowrap; cursor: pointer; }
@@ -102,4 +105,8 @@
 
 @media (max-width: 680px) {
   .main { padding-top: var(--sp-6); }
+  /* El enlace ocupa la línea y sus botones bajan debajo, en vez de estrujarlo. */
+  .access { flex-wrap: wrap; }
+  .accessBody { flex-basis: 100%; }
+  .glossaryHead { flex-direction: column; gap: var(--sp-1); }
 }
