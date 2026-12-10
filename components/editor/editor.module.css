@@ -492,10 +492,12 @@
 .viewer:hover .corner::before, .corner:focus-visible::before { opacity: 1; }
 .corner:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
-/* Maximizado: también el sitio de la tabla, que sigue debajo, invisible, sin
-   perder por dónde iba. La imagen cabe entera en el alto que quede. */
-.editor[data-viewer="max"] .viewer { grid-column: main-start / side-end; width: auto; }
-.editor[data-viewer="max"] .main { visibility: hidden; }
+/* Maximizado: la imagen se queda casi todo el ancho y la tabla, en un
+   solo idioma, se estrecha a su izquierda para corregir mirándola; sus
+   pestañas cambian de idioma. La imagen cabe entera en el sitio que quede. */
+.editor[data-viewer="max"]:not([data-empty]) { grid-template-columns: 44px auto clamp(480px, 40vw, 720px) minmax(0, 1fr); }
+.editor[data-viewer="max"] .viewer { width: auto; }
+.editor[data-viewer="max"] .keys { display: none; }
 .editor[data-viewer="max"] .viewerScreen { overflow: hidden; container-type: size; display: grid; place-items: center; }
 .editor[data-viewer="max"] .viewerScreen > :global(.picture) { width: min(100cqw, 100cqh * 16 / 9); }
 

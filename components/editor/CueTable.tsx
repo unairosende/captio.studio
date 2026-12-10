@@ -39,6 +39,8 @@ interface Props {
   /** Whether the viewer on the right is showing; the toolbar carries its switch. */
   viewer: boolean
   onViewer: () => void
+  /** Beside the maximised picture: one language, a column wide, its tabs to change it. */
+  beside?: boolean
 }
 
 /** The column a text belongs to: the original, or a language. */
@@ -58,7 +60,7 @@ interface Editing { index: number; col: Col; caret: number }
  * reading speed, red past it — and the selected row is neutral, so the two
  * can never be confused.
  */
-export default function CueTable({ filter, onFilter, onImport, onComment, viewer, onViewer }: Props) {
+export default function CueTable({ filter, onFilter, onImport, onComment, viewer, onViewer, beside }: Props) {
   const {
     subtitles, translations, activeTab, viewMode, settings, srcLang, glossary, client, org, comments, proposals, authors, reviewNotes, translateJob, sequenceId,
     selected, select, switchToTab, closeTab, moveLang, setViewMode, updateSubtitle, updateSource, setCues, pushUndo, splitSubtitle, deleteSubtitle, admin,
@@ -72,7 +74,8 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
      and unfolded by pressing the strip. Two, three or all of them: four
      columns of text is a lot of text, and the choice is the reader's. */
   const [folded, setFolded] = useState<Set<Col>>(() => new Set())
-  const compare = viewMode === 'compare' && langs.length > 0
+  // Beside the picture there is no room for columns; the choice comes back with the table's width.
+  const compare = viewMode === 'compare' && langs.length > 0 && !beside
   /** The columns with text in them: what is read, searched and edited. */
   const columns: Col[] = compare ? allCols.filter(c => !folded.has(c)) : [activeTab]
 
@@ -529,12 +532,14 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
         )}
         {feedback.error && <span className={s.jobMsg} data-tone="danger" role="alert">{feedback.error}</span>}
 
-        <div className={s.view}>
-          <div className="seg" role="group" aria-label="Vista">
-            <button aria-pressed={!compare} onClick={() => setViewMode('list')}>Única</button>
-            <button aria-pressed={compare} disabled={!langs.length} onClick={() => setViewMode('compare')}>Comparar</button>
+        {!beside && (
+          <div className={s.view}>
+            <div className="seg" role="group" aria-label="Vista">
+              <button aria-pressed={!compare} onClick={() => setViewMode('list')}>Única</button>
+              <button aria-pressed={compare} disabled={!langs.length} onClick={() => setViewMode('compare')}>Comparar</button>
+            </div>
           </div>
-        </div>
+        )}
 
         <div className={s.search}>
           <input
@@ -676,7 +681,7 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
           only there while it is open, so the same ones live here unseen. */}
       <span hidden>
         <button data-cmd="Buscar en los cues" data-cmd-hint="⌘F" onClick={() => searchRef.current?.focus()} />
-        {langs.length > 0 && (compare
+        {langs.length > 0 && !beside && (compare
           ? <button data-cmd="Ver un solo idioma" onClick={() => setViewMode('list')} />
           : <button data-cmd="Comparar los idiomas" onClick={() => setViewMode('compare')} />)}
         {selected !== null && sequenceId && <button data-cmd="Comentar este cue" onClick={() => comment(selected)} />}

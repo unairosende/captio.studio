@@ -211,7 +211,7 @@ export default function TranslateClient({ user, members, portal, entitlement, pr
       <Panel userId={user.id} open={pane} onOpen={setPane} filter={filter} onFilter={setFilter} />
       <CueTable filter={filter} onFilter={setFilter} onImport={() => setPane('import')}
         onComment={() => { setPane('comments'); requestAnimationFrame(() => document.querySelector<HTMLInputElement>(DRAFT)?.focus()) }}
-        viewer={viewer !== 'folded'} onViewer={() => setViewer(v => (v === 'folded' ? 'open' : 'folded'))} />
+        viewer={viewer !== 'folded'} onViewer={() => setViewer(v => (v === 'folded' ? 'open' : 'folded'))} beside={viewer === 'max'} />
       <Viewer mode={viewer} onMode={setViewer} onScreen={setScreen} />
       <div className={s.wave}><Timeline screen={screen} portal={portal} /></div>
     </div>

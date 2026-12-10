@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, ty
 import s from './editor.module.css'
 import { GripIcon, MaximizeIcon, MinimizeIcon, PanelRightIcon, RestoreIcon } from './icons'
 
-/** Docked to the right, floating over the table, filling the table's room, or folded away. */
+/** Docked to the right, floating over the table, taking most of the room beside a narrowed table, or folded away. */
 export type ViewerMode = 'open' | 'float' | 'max' | 'folded'
 
 /**
@@ -66,7 +66,8 @@ function fit(spot: Spot, height: number): Spot {
  * of its own: carried by its bar — or by the grip in it, with the arrows —
  * anywhere on screen, and made bigger or smaller from its top-left corner,
  * the one that faces the table when it sits in its usual place. Maximised it
- * takes the table's room. Folded it stays in the tree: the <video> inside is
+ * takes most of the width, the table narrowed to one language at its left.
+ * Folded it stays in the tree: the <video> inside is
  * the timeline's clock, and keeps sounding.
  */
 export default function Viewer({ mode, onMode, onScreen }: {
