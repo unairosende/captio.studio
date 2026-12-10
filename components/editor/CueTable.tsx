@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 
 import { ago } from '@/lib/ago'
 import { initials } from '@/lib/initials'
@@ -197,10 +197,52 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
   /* The original stays first; a language goes before or after the tab it is
      dropped on, by which half the pointer is over. The save keeps the order
      in target_langs, so the team and the client's sheet see it too. */
+  /* A column that changes place slides there from where it was, the others
+     making room, so the eye follows the one that moved instead of re-reading
+     the header. Where each column stood is read just before the move and
+     compared in the layout after it. Only the rows in view move: the rest
+     are not seen, and a long sequence has thousands of cells. The one that
+     was moved crosses the others, so it travels above them on an opaque
+     base under its own wash: two texts sliding through each other are not
+     read. The ones making room all move the same way and never cross. */
+  const table = useRef<HTMLDivElement>(null)
+  const before = useRef<{ lang: string; at: Map<string, number> } | null>(null)
+  function move(lang: string, to: number) {
+    const heads = table.current?.querySelectorAll<HTMLElement>('.cue-tabs [data-col]') ?? []
+    before.current = { lang, at: new Map([...heads].map(h => [h.dataset.col!, h.getBoundingClientRect().left])) }
+    moveLang(lang, to)
+  }
+  useLayoutEffect(() => {
+    const was = before.current, root = table.current
+    before.current = null
+    if (!was || !root || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const easing = getComputedStyle(root).getPropertyValue('--ease-out') || 'ease-out'
+    const view = root.parentElement!.getBoundingClientRect()
+    const rows = compare ? [...root.querySelectorAll<HTMLElement>('.cue')].filter(r => {
+      const b = r.getBoundingClientRect()
+      return b.bottom > view.top && b.top < view.bottom
+    }) : []
+    for (const head of root.querySelectorAll<HTMLElement>('.cue-tabs [data-col]')) {
+      const col = head.dataset.col!
+      const dx = (was.at.get(col) ?? head.getBoundingClientRect().left) - head.getBoundingClientRect().left
+      if (Math.abs(dx) < 1) continue
+      const cells = rows.map(r => r.querySelector<HTMLElement>(`[data-col="${CSS.escape(col)}"]`))
+      for (const el of [head, ...cells]) {
+        if (!el) continue
+        const wash = getComputedStyle(el).backgroundColor
+        const lift = col === was.lang
+          ? { zIndex: 1, backgroundColor: el === head ? 'var(--s2)' : 'var(--s0)', backgroundImage: `linear-gradient(${wash}, ${wash})` }
+          : {}
+        // Longer than --t-base: this crosses a whole column, not a few pixels of a menu.
+        el.animate([{ translate: `${dx}px 0`, ...lift }, { translate: '0 0', ...lift }], { duration: 280, easing })
+      }
+    }
+  })
   const [drag, setDrag] = useState<string | null>(null)
   const [drop, setDrop] = useState<{ col: Col; side: 'before' | 'after' } | null>(null)
   const dnd = (col: Col) => ({
     draggable: col !== 'source',
+    'data-col': col,
     'data-dragging': drag === col || undefined,
     'data-drop': drop?.col === col ? drop.side : undefined,
     onDragStart: (e: DragEvent) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', col); setDrag(col) },
@@ -217,7 +259,7 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
       e.preventDefault()
       if (drag && drop) {
         const others = langs.filter(l => l !== drag)
-        moveLang(drag, drop.col === 'source' ? 0 : others.indexOf(drop.col) + (drop.side === 'after' ? 1 : 0))
+        move(drag, drop.col === 'source' ? 0 : others.indexOf(drop.col) + (drop.side === 'after' ? 1 : 0))
       }
       setDrag(null)
       setDrop(null)
@@ -392,7 +434,7 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
     } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.altKey) {
       // The open language one place over; the original does not move.
       e.preventDefault()
-      if (activeTab !== 'source') moveLang(activeTab, langs.indexOf(activeTab) + (e.key === 'ArrowRight' ? 1 : -1))
+      if (activeTab !== 'source') move(activeTab, langs.indexOf(activeTab) + (e.key === 'ArrowRight' ? 1 : -1))
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
 
       // The language beside this one, as the tabs are ordered — the folded
@@ -520,7 +562,7 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
       {fix && <RespellOffer key={`${fix.from}→${fix.to}`} fix={fix} onClose={() => setFix(null)} />}
 
       <div className={s.tableWrap} onKeyDown={onKey}>
-        <div className="cues" data-view={compare ? 'compare' : undefined} style={{ '--cols': cols } as CSSProperties}>
+        <div ref={table} className="cues" data-view={compare ? 'compare' : undefined} style={{ '--cols': cols } as CSSProperties}>
           {/* The header is the tab strip: one tab per language, and in the
               comparison one per column, so the names never scroll away. */}
           <div className="cue-tabs">
@@ -566,10 +608,11 @@ export default function CueTable({ filter, onFilter, onImport, onComment, viewer
                 <span className="cue-n" title={says || undefined}>{c.index}</span>
                 <span className="cue-tc">{c.start}<br />{c.end}</span>
                 {(compare ? allCols : columns).map(col => folded.has(col) ? (
-                  <div key={col} className="cue-text" data-folded="" role="button" tabIndex={-1} aria-label={`Desplegar ${label(col)}`} onClick={() => unfold(col)} />
+                  <div key={col} className="cue-text" data-col={col} data-folded="" role="button" tabIndex={-1} aria-label={`Desplegar ${label(col)}`} onClick={() => unfold(col)} />
                 ) : (
                   <Cell
                     key={col}
+                    col={col}
                     text={cueOf(col, c.index)?.text ?? ''}
                     query={needle}
                     qc={compare ? tone(qcByLang.get(col)?.get(c.index)?.status) : undefined}
@@ -659,7 +702,9 @@ type Review = 'open' | 'done'
 /** Who last wrote a cell, as its corner shows it. */
 type By = { initials: string; title: string }
 
-function Cell({ text, query, qc, review, by, corner, active, editing, onEdit, onCommit, onDone, onTab }: {
+function Cell({ col, text, query, qc, review, by, corner, active, editing, onEdit, onCommit, onDone, onTab }: {
+  /** The column it belongs to, so it can slide with its header when the order changes. */
+  col: string
   text: string
   /** What the search is looking for, lower-cased and trimmed. */
   query: string
@@ -696,7 +741,7 @@ function Cell({ text, query, qc, review, by, corner, active, editing, onEdit, on
 
   if (editing !== null) {
     return (
-      <div className="cue-text" data-qc={qc} data-review={review} data-active={active || undefined}>
+      <div className="cue-text" data-col={col} data-qc={qc} data-review={review} data-active={active || undefined}>
         <textarea
           ref={ref}
           className="cue-edit"
@@ -731,7 +776,7 @@ function Cell({ text, query, qc, review, by, corner, active, editing, onEdit, on
   const lines = text.split('\n')
   const over = lines.length - 2
   return (
-    <div className="cue-text" data-qc={qc} data-review={review} data-active={active || undefined}
+    <div className="cue-text" data-col={col} data-qc={qc} data-review={review} data-active={active || undefined}
       data-over={over > 0 ? `+${over} ${over === 1 ? 'línea' : 'líneas'}` : undefined}
       onMouseDown={e => { if (e.button === 0) { e.preventDefault(); onEdit(caretAt(e, e.currentTarget)) } }}>
       {lines.slice(0, 2).map((l, i) => <div key={i}>{highlight(l, query)}</div>)}

@@ -336,10 +336,12 @@
 .keys { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 
 
-.tableWrap { flex: 1; min-height: 0; overflow: auto; }
+.tableWrap { flex: 1; min-height: 0; overflow: auto; isolation: isolate; }
 /* overflow visible, o la cabecera pegajosa se pega a la rejilla y no al scroll. */
 .tableWrap > :global(.cues) { border: 0; border-radius: 0; min-width: 100%; overflow: visible; }
-.tableWrap :global(.cue-tabs) { position: sticky; top: 0; z-index: 1; }
+/* Por encima de la columna que se desliza al cambiar el orden (z-index 1);
+   el isolate de arriba deja esa cuenta dentro de la tabla, bajo el visor flotante. */
+.tableWrap :global(.cue-tabs) { position: sticky; top: 0; z-index: 2; }
 
 .emptyWrap { padding: var(--sp-8) var(--sp-6); }
 
