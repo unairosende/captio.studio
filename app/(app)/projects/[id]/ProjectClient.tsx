@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 import { ago } from '@/lib/ago'
 import { api, send } from '@/lib/api'
@@ -68,6 +68,8 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
   const [deciding, setDeciding] = useState<string | null>(null)
   // The learned term being forgotten, by its key.
   const [forgetting, setForgetting] = useState<string | null>(null)
+  // Which glossary is open under «Terminología»: one at a time, the project's first.
+  const [scope, setScope] = useState<'project' | 'client' | 'org'>('project')
 
   /**
    * Renaming, inline rather than through `prompt()`.
@@ -191,6 +193,54 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
     router.push(`/projects/${r.json.project.id}`)
   }
 
+  /** Who the project is for; picked under «Terminología», where it decides whether there is a client's glossary. */
+  const clientPicker = (
+    <div className={s.client}>
+      <div className={`select-wrap ${s.pick}`}>
+        <select
+          className="field"
+          aria-label="Cliente"
+          value={naming ? NEW_CLIENT : project.client_id ?? ''}
+          disabled={assigning}
+          aria-busy={assigning || undefined}
+          onChange={e => {
+            if (e.target.value === NEW_CLIENT) { setNaming(true); return }
+            setNaming(false)
+            void assign(e.target.value || null)
+          }}
+        >
+          <option value="">Sin cliente</option>
+          {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          <option value={NEW_CLIENT}>Nuevo cliente…</option>
+        </select>
+      </div>
+      {naming && (
+        <>
+          <input
+            className={`field appear ${s.pick}`}
+            autoFocus
+            value={clientName}
+            placeholder="Nombre del cliente"
+            aria-label="Nombre del cliente nuevo"
+            onChange={e => setClientName(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') { e.preventDefault(); void createClient() }
+              if (e.key === 'Escape') { setNaming(false); setClientName('') }
+            }}
+          />
+          <button
+            className="btn btn-primary"
+            disabled={!clientName.trim() || assigning}
+            aria-busy={assigning || undefined}
+            onClick={() => void createClient()}
+          >
+            Crear
+          </button>
+        </>
+      )}
+    </div>
+  )
+
   return (
     <div className={s.page}>
       <header className={`topbar ${s.head}`}>
@@ -271,8 +321,13 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
                   {/* Every language side by side, with the client's notes: the
                       view the client gets through a link, opened from inside. */}
                   <Link className="btn btn-quiet" href={`/review/${q.id}`}>Revisión</Link>
-                  <button className="btn btn-danger" disabled={busyId === q.id || !mayAdmin(q)} aria-busy={busyId === q.id || undefined}
-                    title={mayAdmin(q) ? undefined : onlyTheAdmin(q.admin_name, 'borrarla')} onClick={() => void removeSequence(q)}>Borrar</button>
+                  {/* Only for whoever may. Disabled, with the reason in a title,
+                      it said nothing: a disabled button takes no pointer, so the
+                      title never showed. The card already says who administers it. */}
+                  {mayAdmin(q) && (
+                    <button className="btn btn-danger" disabled={busyId === q.id} aria-busy={busyId === q.id || undefined}
+                      onClick={() => void removeSequence(q)}>Borrar</button>
+                  )}
                 </div>
               </div>
             ))}
@@ -282,62 +337,6 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
         {/* The client's way in. Below the sequences because it opens all of
             them, and above the glossary because it is used far more often. */}
         <ReviewLinks projectId={project.id} initial={links} refusal={linkRefusal} />
-
-        {/* ── Cliente ─────────────────────────────────────────────────────
-            Above the glossaries because it decides whether there are one or
-            two of them. Optional: plenty of work is one-off. */}
-        <div className={s.sectionHead}>
-          <h2>Cliente</h2>
-        </div>
-        <div className={`card ${s.stack}`}>
-          <div className={s.hint}>
-            Los proyectos de un mismo cliente comparten su glosario: lo que se fija en uno vale en los siguientes.
-          </div>
-          <div className={s.client}>
-            <div className={`select-wrap ${s.pick}`}>
-              <select
-                className="field"
-                aria-label="Cliente"
-                value={naming ? NEW_CLIENT : project.client_id ?? ''}
-                disabled={assigning}
-                aria-busy={assigning || undefined}
-                onChange={e => {
-                  if (e.target.value === NEW_CLIENT) { setNaming(true); return }
-                  setNaming(false)
-                  void assign(e.target.value || null)
-                }}
-              >
-                <option value="">Sin cliente</option>
-                {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                <option value={NEW_CLIENT}>Nuevo cliente…</option>
-              </select>
-            </div>
-            {naming && (
-              <>
-                <input
-                  className={`field appear ${s.pick}`}
-                  autoFocus
-                  value={clientName}
-                  placeholder="Nombre del cliente"
-                  aria-label="Nombre del cliente nuevo"
-                  onChange={e => setClientName(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') { e.preventDefault(); void createClient() }
-                    if (e.key === 'Escape') { setNaming(false); setClientName('') }
-                  }}
-                />
-                <button
-                  className="btn btn-primary"
-                  disabled={!clientName.trim() || assigning}
-                  aria-busy={assigning || undefined}
-                  onClick={() => void createClient()}
-                >
-                  Crear
-                </button>
-              </>
-            )}
-          </div>
-        </div>
 
         {/* ── Sugerencias ─────────────────────────────────────────────────
             Only when there are any. Above the glossaries because accepting
@@ -386,41 +385,62 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
           </>
         )}
 
-        {/* ── Glosarios ───────────────────────────────────────────────────
-            Here rather than only in the editor because they are what make
-            this a project and not a folder: one list of terms, obeyed by every
-            sequence in it — and the client's, obeyed by every project of
-            theirs. */}
-        <GlossaryCard
-          // Remounted when the stored list changes under it — an accepted
-          // suggestion — and not when it is only re-rendered.
-          key={JSON.stringify(project.glossary)}
-          title="Glosario"
-          hint="Cada secuencia de este proyecto traduce estos términos igual. Deja la traducción vacía para conservar el término tal cual. La transcripción los espera, y sus variantes mal escritas se corrigen solas."
-          initial={project.glossary ?? []}
-          url={`/api/projects/${project.id}`}
-          onError={setError}
-        />
-        {client && (
+        {/* ── Terminología ────────────────────────────────────────────────
+            What makes this a project and not a folder: one list of terms,
+            obeyed by every sequence in it — and the client's, obeyed by every
+            project of theirs, and the organisation's, by all of them. One list
+            open at a time, the project's first; they used to be four sections
+            of equal weight, and the page read as a form. The client is chosen
+            here because it decides whether there is a client's list at all. */}
+        <div className={s.sectionHead}>
+          <h2>Terminología</h2>
+          <span className={s.spacer} />
+          <div className="seg" role="group" aria-label="Qué glosario">
+            <button aria-pressed={scope === 'project'} onClick={() => setScope('project')}>Proyecto</button>
+            <button aria-pressed={scope === 'client'} onClick={() => setScope('client')}>{client ? client.name : 'Cliente'}</button>
+            <button aria-pressed={scope === 'org'} onClick={() => setScope('org')}>{org.name}</button>
+          </div>
+        </div>
+        {scope === 'project' && (
+          <GlossaryCard
+            // Remounted when the stored list changes under it — an accepted
+            // suggestion — and not when it is only re-rendered.
+            key={JSON.stringify(project.glossary)}
+            hint="Cada secuencia de este proyecto traduce estos términos igual; sin traducción, el término se queda tal cual. La transcripción los espera y corrige sus variantes mal escritas."
+            initial={project.glossary ?? []}
+            url={`/api/projects/${project.id}`}
+            onError={setError}
+          />
+        )}
+        {scope === 'client' && (client ? (
           <GlossaryCard
             // A different client is a different list, not an edit to this one;
             // and, as above, a stored list that changed is a fresh start.
             key={`${client.id}:${JSON.stringify(client.glossary)}`}
-            title={`Glosario de ${client.name}`}
-            hint={`Lo heredan todos los proyectos de ${client.name}. Donde un término coincide con el glosario del proyecto, gana el del proyecto.`}
+            hint={`Lo heredan todos los proyectos de ${client.name}. Si un término coincide, gana el del proyecto.`}
             initial={client.glossary ?? []}
             url={`/api/clients/${client.id}`}
             onError={setError}
+          >
+            {clientPicker}
+          </GlossaryCard>
+        ) : (
+          <div className={`card ${s.stack}`}>
+            {clientPicker}
+            <div className={s.hint}>
+              Los proyectos de un mismo cliente comparten su glosario: lo que se fija en uno vale en los siguientes.
+            </div>
+          </div>
+        ))}
+        {scope === 'org' && (
+          <GlossaryCard
+            key={`org:${JSON.stringify(org.glossary)}`}
+            hint={`Lo heredan todos los proyectos de ${org.name}, sea cual sea su cliente. Si un término coincide, gana el del proyecto o el del cliente.`}
+            initial={org.glossary}
+            url="/api/organization/glossary"
+            onError={setError}
           />
         )}
-        <GlossaryCard
-          key={`org:${JSON.stringify(org.glossary)}`}
-          title={`Glosario de ${org.name}`}
-          hint={`Lo heredan todos los proyectos de ${org.name}, sea cual sea su cliente: vuestro nombre, vuestra gente. Donde un término coincide, gana el del proyecto o el del cliente.`}
-          initial={org.glossary}
-          url="/api/organization/glossary"
-          onError={setError}
-        />
 
         {/* ── Aprendido ───────────────────────────────────────────────────
             Below the glossaries because it ranks below them: what somebody
@@ -434,9 +454,8 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
             </div>
             <div className={`card ${s.stack}`}>
               <div className={s.hint}>
-                Lo que el proyecto ha aprendido solo de las correcciones del equipo: nombres bien escritos para las
-                próximas transcripciones y cómo traducís cada término. Un glosario de arriba gana siempre. Si algo no
-                está bien, olvídalo.
+                Lo aprendido de las correcciones del equipo: nombres bien escritos y cómo traducís cada término. Un
+                glosario gana siempre; si algo está mal, olvídalo.
               </div>
               <div className={s.suggestions}>
                 {[...learned].reverse().map(t => {
@@ -472,13 +491,14 @@ const NEW_CLIENT = 'new'
  * Saved on blur rather than on every keystroke — these lists are shared, and a
  * PATCH per character would be a fight between two people typing at once.
  */
-function GlossaryCard({ title, hint, initial, url, onError }: {
-  title: string
+function GlossaryCard({ hint, initial, url, onError, children }: {
   hint: string
   initial: GlossaryEntry[]
   /** Where it is saved: a project, a client or the organisation. All take `{ glossary }`. */
   url: string
   onError: (message: string | null) => void
+  /** Drawn above the list: the client picker, on the client's glossary. */
+  children?: ReactNode
 }) {
   const [terms, setTerms] = useState(initial)
   const [saving, setSaving] = useState(false)
@@ -509,21 +529,18 @@ function GlossaryCard({ title, hint, initial, url, onError }: {
   }
 
   return (
-    <>
-      <div className={s.sectionHead}>
-        <h2>{title}</h2>
-        <span className={s.spacer} />
+    <div className={`card ${s.stack}`}>
+      {children}
+      <div className={s.glossaryHead}>
+        <div className={s.hint}>{hint}</div>
         <span className="muted" aria-live="polite">
           {saving ? 'Guardando…' : saved
             ? <span key="saved" className="appear">Guardado</span>
             : `${terms.length} ${terms.length === 1 ? 'término' : 'términos'}`}
         </span>
       </div>
-      <div className={`card ${s.stack}`}>
-        <div className={s.hint}>{hint}</div>
-        <GlossaryRows entries={terms} onChange={setTerms} onCommit={next => void save(next)} />
-        <button className={`btn ${s.add}`} onClick={() => setTerms([...terms, { term: '', translation: '' }])}>Añadir término</button>
-      </div>
-    </>
+      <GlossaryRows entries={terms} onChange={setTerms} onCommit={next => void save(next)} />
+      <button className={`btn ${s.add}`} onClick={() => setTerms([...terms, { term: '', translation: '' }])}>Añadir término</button>
+    </div>
   )
 }

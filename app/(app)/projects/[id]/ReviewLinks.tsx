@@ -126,7 +126,7 @@ export default function ReviewLinks({ projectId, initial, refusal }: Props) {
             <input type="checkbox" checked={canEdit} onChange={e => setCanEdit(e.target.checked)} />
             puede corregir el texto
           </label>
-          <button className="btn btn-primary" onClick={() => void create()} disabled={busy || !!projectRefusal} aria-busy={busy || undefined}
+          <button className="btn" onClick={() => void create()} disabled={busy || !!projectRefusal} aria-busy={busy || undefined}
             title={projectRefusal ?? undefined}>Nuevo enlace</button>
         </div>
 

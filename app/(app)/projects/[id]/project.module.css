@@ -93,6 +93,10 @@
 .suggestions { display: grid; gap: var(--sp-2); }
 .suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .suggestionText { flex: 1 1 220px; }
+/* La aclaración de un glosario y, a su derecha, cuántos términos tiene o si se acaba de guardar. */
+.glossaryHead { display: flex; align-items: baseline; gap: var(--sp-4); }
+.glossaryHead > .hint { flex: 1; }
+.glossaryHead > :last-child { flex: none; }
 /* Un botón dentro de la pila: a su ancho, no al de la tarjeta. */
 .add { justify-self: start; }
 
