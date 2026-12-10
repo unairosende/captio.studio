@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
+import { GoIcon } from '@/components/editor/icons'
 import TeamPanel from '@/components/team/TeamPanel'
 import { ago } from '@/lib/ago'
 import { api, send } from '@/lib/api'
@@ -432,10 +433,10 @@ export default function DashboardClient({
         ) : (
           <div className={s.projectsGrid}>
             {projects.map(p => (
-              <div key={p.id} className={`card ${s.projectCard}`}>
-                {/* A button rather than a clickable div: this is the way into the
-                    project, and the way in should answer the keyboard. */}
-                <button className={s.projectOpen} onClick={() => router.push(`/projects/${p.id}`)}>
+              <div key={p.id} className="card">
+                {/* A link, not a button that pushes: the way in answers the
+                    keyboard, opens in a new tab with ⌘-clic, and is prefetched. */}
+                <Link href={`/projects/${p.id}`} className="card-open">
                   {p.client_name && <div className={s.projectClient}>{p.client_name}</div>}
                   <div className={s.projectName}>{p.name}</div>
                   <div className={s.projectMeta}>
@@ -445,13 +446,13 @@ export default function DashboardClient({
                   {p.target_langs.length > 0 && (
                     <div className={s.projectLangs}>{p.target_langs.map(short).join(' ')}</div>
                   )}
-                </button>
+                  <span className="card-go"><GoIcon /></span>
+                </Link>
 
-                <div className={s.projectFoot}>
+                <div className="card-foot">
                   {/* Last activity anywhere inside, not the project row's own
                       timestamp — that only moves on a rename. */}
-                  <span className="muted" suppressHydrationWarning>{ago(p.last_activity)}</span>
-                  <div className={s.spacer} />
+                  <time dateTime={p.last_activity} suppressHydrationWarning>{ago(p.last_activity)}</time>
                   <button className="btn btn-quiet" disabled={copyingId !== null} aria-busy={copyingId === p.id || undefined}
                     onClick={() => void duplicate(p)}>
                     Duplicar

@@ -6,6 +6,7 @@ import { useState } from 'react'
 
 import { ago } from '@/lib/ago'
 import { api, send } from '@/lib/api'
+import { GoIcon } from '@/components/editor/icons'
 import GlossaryRows from '@/components/glossary/GlossaryRows'
 import type { GlossaryEntry } from '@/lib/ai/prompt'
 import type { ClientOption } from '@/lib/db/clients'
@@ -253,17 +254,17 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
         ) : (
           <div className={s.grid}>
             {sequences.map(q => (
-              <div key={q.id} className={`card ${s.seqCard}`}>
-                <button className={s.seqOpen} onClick={() => router.push(`/translate?sequence=${q.id}`)}>
+              <div key={q.id} className="card">
+                <Link href={`/translate?sequence=${q.id}`} className="card-open">
                   <div className={s.seqName}>{q.name}</div>
                   <div className={s.seqMeta}>{describeSequence(q)}{q.admin_name && ` · Administra ${q.admin_name}`}</div>
-                </button>
-                <div className={s.seqFoot}>
-                  <span className={s.seqAgo} suppressHydrationWarning>{ago(q.updated_at)}</span>
-                  <span className={s.spacer} />
+                  <span className="card-go"><GoIcon /></span>
+                </Link>
+                <div className="card-foot">
+                  <time dateTime={q.updated_at} suppressHydrationWarning>{ago(q.updated_at)}</time>
                   {/* Every language side by side, with the client's notes: the
                       view the client gets through a link, opened from inside. */}
-                  <button className="btn btn-quiet" onClick={() => router.push(`/review/${q.id}`)}>Revisión</button>
+                  <Link className="btn btn-quiet" href={`/review/${q.id}`}>Revisión</Link>
                   <button className="btn btn-danger" disabled={busyId === q.id || !mayAdmin(q)} aria-busy={busyId === q.id || undefined}
                     title={mayAdmin(q) ? undefined : onlyTheAdmin(q.admin_name, 'borrarla')} onClick={() => void removeSequence(q)}>Borrar</button>
                 </div>

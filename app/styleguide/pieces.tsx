@@ -2,7 +2,7 @@
 
 import { useState, type CSSProperties, type ReactNode } from 'react'
 
-import { PanelBottomIcon } from '@/components/editor/icons'
+import { GoIcon, PanelBottomIcon } from '@/components/editor/icons'
 import LangPicker from '@/components/editor/LangPicker'
 import { initials } from '@/lib/initials'
 
@@ -453,6 +453,28 @@ export function Pieces() {
           <div className="card">
             <div className="card-head"><h3>Revisión del cliente</h3><span className="muted">caduca el 18/10/2026</span></div>
             <p>Un enlace abre todas las secuencias de este proyecto a quien lo tenga. Puede corregir el texto y comentar; no puede tocar los tiempos.</p>
+          </div>
+        )}
+      </Grid>
+
+      <Grid
+        title="Tarjeta que se abre"
+        note={<>Un proyecto en el panel, una secuencia en su proyecto. La tarjeta es un enlace a lo que lleva; al pasar el ratón responde entera —el borde se marca, el área se lava, la flecha llega— y no se eleva, porque no flota. El pie es lo que se hace sin entrar: cuándo se tocó, y sus acciones; borrar está en tinta hasta que el ratón llega a él.</>}
+        na={{ deshabilitado: 'no: lo que no se puede abrir no se dibuja así', cargando: 'cargando es el esqueleto', error: 'lo dice su contenido' }}
+        wide
+      >
+        {st => (
+          <div className="card">
+            <a href="#" className="card-open" onClick={e => e.preventDefault()} {...atDiv(st)}>
+              <div>Documental Groenlandia — EP03</div>
+              <div className="muted">4 secuencias · 1.284 cues</div>
+              <span className="card-go"><GoIcon /></span>
+            </a>
+            <div className="card-foot">
+              <time>hace 2 horas</time>
+              <button className="btn btn-quiet">Duplicar</button>
+              <button className="btn btn-danger">Eliminar</button>
+            </div>
           </div>
         )}
       </Grid>

@@ -109,18 +109,6 @@
   gap: var(--sp-4);
 }
 
-.projectCard { padding: 0; display: flex; flex-direction: column; }
-
-.projectOpen {
-  flex: 1;
-  text-align: left;
-  padding: var(--sp-4) var(--sp-4) var(--sp-3);
-  background: none;
-  border: 0;
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-}
 /* Para quién es, encima del nombre: cuando hay varios del mismo cliente, se leen juntos. */
 .projectClient {
   margin-bottom: 2px;
@@ -144,15 +132,6 @@
   color: var(--ink-3);
 }
 .projectLangs { margin-top: 2px; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink-3); }
-
-.projectFoot {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-4) var(--sp-3);
-  border-top: 1px solid var(--line);
-}
-.projectFoot .spacer { margin-left: auto; }
 
 /* ── Historial ──────────────────────────────────────────────────────────── */
 

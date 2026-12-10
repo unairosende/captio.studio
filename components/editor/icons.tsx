@@ -109,6 +109,11 @@ export const FoldIcon = () => (
   <Svg><path d="M10 4 6 8l4 4" /></Svg>
 )
 
+/** An arrow pointing on: where a card leads. */
+export const GoIcon = () => (
+  <Svg><path d="M3 8h10M9 4l4 4-4 4" /></Svg>
+)
+
 /** An arrow turning back: the last correction, undone. */
 export const UndoIcon = () => (
   <Svg><path d="M5 3.5 2 6.5l3 3" /><path d="M2 6.5h7.5a4 4 0 0 1 0 8H7" /></Svg>
