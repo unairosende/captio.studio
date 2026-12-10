@@ -459,7 +459,7 @@ export function Pieces() {
 
       <Grid
         title="Tarjeta que se abre"
-        note={<>Un proyecto en el panel, una secuencia en su proyecto. La tarjeta es un enlace a lo que lleva; al pasar el ratón responde entera —el borde se marca, el área se lava, la flecha llega— y no se eleva, porque no flota. La que acaba de llegar a la rejilla, un duplicado, lo dice con el lavado de selección (data-born). El pie es lo que se hace sin entrar: cuándo se tocó, y sus acciones; borrar está en tinta hasta que el ratón llega a él.</>}
+        note={<>Un proyecto en el panel, una secuencia en su proyecto. La tarjeta es un enlace a lo que lleva; al pasar el ratón responde entera —el borde se marca, el área se lava, la flecha llega— y no se eleva, porque no flota. Bajo el nombre, lo que dejó la revisión con el color de sus celdas: naranja si queda algo abierto, verde si está todo cerrado (en «activo»). La que acaba de llegar a la rejilla, un duplicado, lo dice con el lavado de selección (data-born). El pie es lo que se hace sin entrar: cuándo se tocó, y sus acciones; borrar está en tinta hasta que el ratón llega a él.</>}
         na={{ deshabilitado: 'no: lo que no se puede abrir no se dibuja así', cargando: 'cargando es el esqueleto', error: 'lo dice su contenido' }}
         wide
       >
@@ -467,7 +467,10 @@ export function Pieces() {
           <div className="card">
             <a href="#" className="card-open" onClick={e => e.preventDefault()} {...atDiv(st)}>
               <div>Documental Groenlandia — EP03</div>
-              <div className="muted">4 secuencias · 1.284 cues</div>
+              <div className="muted">4 secuencias · 1.284 cues · ES → EN · FR</div>
+              {st === 'activo'
+                ? <span className="review-tag" data-review="done">Revisión cerrada</span>
+                : <span className="review-tag" data-review="open">2 notas pendientes</span>}
               <span className="card-go"><GoIcon /></span>
             </a>
             <div className="card-foot">

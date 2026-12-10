@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
 import { GoIcon } from '@/components/editor/icons'
+import ReviewTag from '@/components/ReviewTag'
 import TeamPanel from '@/components/team/TeamPanel'
 import { ago } from '@/lib/ago'
 import { api, send } from '@/lib/api'
@@ -13,7 +14,7 @@ import type { MemberRow } from '@/lib/db/organizations'
 import type { ProjectSummary } from '@/lib/db/projects'
 import type { Entitlement } from '@/lib/entitlement'
 import { TRIAL } from '@/lib/plans'
-import { LANG_CODES } from '@/lib/providers'
+import { projectLangs } from '@/lib/lang'
 import { roleLabel } from '@/lib/roles'
 import { formatDuration, formatMonth, type MonthUsage } from '@/lib/usage'
 import { initials } from '@/lib/initials'
@@ -38,9 +39,6 @@ interface Props {
   /** Newest month first. Empty for an organisation that has run nothing. */
   usage: MonthUsage[]
 }
-
-/** `Spanish` as `ES`, and anything unrecognised as itself. */
-const short = (lang: string | null): string => (lang ? (LANG_CODES[lang] ?? lang) : '—')
 
 /**
  * The first thing a customer sees after signing in.
@@ -378,9 +376,8 @@ export default function DashboardClient({
                     {p.sequence_count} secuencia{p.sequence_count === 1 ? '' : 's'}
                     {p.cue_count > 0 && ` · ${p.cue_count.toLocaleString('es-ES')} cues`}
                   </div>
-                  {p.target_langs.length > 0 && (
-                    <div className={s.projectLangs}>{p.target_langs.map(short).join(' ')}</div>
-                  )}
+                  {projectLangs(p) && <div className={s.projectLangs}>{projectLangs(p)}</div>}
+                  <ReviewTag open={p.review_open} done={p.review_done} />
                   <span className="card-go"><GoIcon /></span>
                 </Link>
 

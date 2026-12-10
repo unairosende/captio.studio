@@ -475,11 +475,31 @@ textarea.field { height: auto; min-height: calc(var(--ctl) * 2); padding: var(--
   border-top: 1px solid var(--line);
 }
 /* Lo primero del pie —cuándo se tocó por última vez— empuja lo demás a la derecha. */
-.card-foot > :first-child { margin-right: auto; }
-.card-foot time { font-family: var(--mono); font-size: var(--fs-xs); color: var(--ink-3); }
+.card-foot > :first-child { margin-right: auto; font-family: var(--mono); font-size: var(--fs-xs); color: var(--ink-3); }
 /* Borrar no grita desde cada tarjeta: en reposo pesa lo mismo que duplicar,
    sin caja, y se pone rojo cuando llegan a él el ratón o el foco. */
 .card-foot .btn-danger:not(:hover, :focus-visible, [data-state]) { background: transparent; border-color: transparent; box-shadow: none; color: var(--ink-2); }
+
+/* ── Lo que dejó la revisión ─────────────────────────────────────────────── */
+
+/* Fuera del editor, lo que la revisión dejó en una secuencia o un proyecto, con
+   el color de sus celdas: naranja si queda algo abierto —un comentario, una
+   propuesta del cliente—, verde si está todo cerrado. Un fondo y no un punto,
+   porque el punto es del control de calidad. El texto lleva un quinto de tinta:
+   el color puro sobre su propio lavado no llega a 4,5:1. */
+.review-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.review-tag[data-review="open"] { background: var(--accent-bg); color: color-mix(in srgb, var(--accent) 80%, var(--ink)); }
+.review-tag[data-review="done"] { background: var(--ok-bg); color: color-mix(in srgb, var(--ok) 80%, var(--ink)); }
+.card-open > .review-tag { margin-top: var(--sp-2); }
 
 /* ── La fila de cue ──────────────────────────────────────────────────────── */
 

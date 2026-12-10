@@ -7,13 +7,14 @@ import { useEffect, useState } from 'react'
 import { ago } from '@/lib/ago'
 import { api, send } from '@/lib/api'
 import { GoIcon } from '@/components/editor/icons'
+import ReviewTag from '@/components/ReviewTag'
 import GlossaryRows from '@/components/glossary/GlossaryRows'
 import type { GlossaryEntry } from '@/lib/ai/prompt'
 import type { ClientOption } from '@/lib/db/clients'
 import type { ProjectSummary } from '@/lib/db/projects'
 import type { ReviewLinkSummary } from '@/lib/db/review-links'
 import type { SequenceSummary } from '@/lib/db/sequences'
-import { describeSequence, langLabel, shortLang } from '@/lib/lang'
+import { describeSequence, langLabel, projectLangs } from '@/lib/lang'
 import { canAdminSequence, onlyTheAdmin } from '@/lib/sequence-admin'
 import { learnedKey, suggestionKey, type LearnedTerm, type VariantSuggestion } from '@/lib/subtitles'
 
@@ -231,7 +232,7 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
           {client && `Para ${client.name} · `}
           {sequences.length} {sequences.length === 1 ? 'secuencia' : 'secuencias'}
           {project.cue_count > 0 && ` · ${project.cue_count.toLocaleString('es-ES')} cues`}
-          {project.target_langs.length > 0 && ` · ${project.target_langs.map(shortLang).join(' · ')}`}
+          {projectLangs(project) && ` · ${projectLangs(project)}`}
         </div>
 
         {error && <div className={`err ${s.err}`}>{error}</div>}
@@ -258,10 +259,15 @@ export default function ProjectClient({ viewer, project, sequences, links, clien
                 <Link href={`/translate?sequence=${q.id}`} className="card-open">
                   <div className={s.seqName}>{q.name}</div>
                   <div className={s.seqMeta}>{describeSequence(q)}{q.admin_name && ` · Administra ${q.admin_name}`}</div>
+                  <ReviewTag open={q.review_open} done={q.review_done} />
                   <span className="card-go"><GoIcon /></span>
                 </Link>
                 <div className="card-foot">
-                  <time dateTime={q.updated_at} suppressHydrationWarning>{ago(q.updated_at)}</time>
+                  {/* When, and by whom: the last line written, by a member or the client. */}
+                  <span>
+                    <time dateTime={q.updated_at} suppressHydrationWarning>{ago(q.updated_at)}</time>
+                    {q.last_author && ` · ${q.last_author}`}
+                  </span>
                   {/* Every language side by side, with the client's notes: the
                       view the client gets through a link, opened from inside. */}
                   <Link className="btn btn-quiet" href={`/review/${q.id}`}>Revisión</Link>

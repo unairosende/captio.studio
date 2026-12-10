@@ -48,6 +48,12 @@ export type ProjectSummary = ProjectRow & {
   cue_count: number
   /** Every target language any of its sequences has, sorted. */
   target_langs: string[]
+  /** Every source language its sequences were transcribed from, sorted; 'Auto-detect' included as stored. */
+  source_langs: string[]
+  /** Across its sequences: comments not resolved plus proposals not applied (see lib/db/sequences.ts). */
+  review_open: number
+  /** Across its sequences: comments resolved plus proposals applied. */
+  review_done: number
   /**
    * When anybody last touched anything inside.
    *
@@ -96,16 +102,32 @@ const SUMMARY = `
          coalesce(s.sequence_count, 0)   as sequence_count,
          coalesce(s.cue_count, 0)        as cue_count,
          coalesce(l.target_langs, '{}')  as target_langs,
+         coalesce(s.source_langs, '{}')  as source_langs,
+         cm.review_open + rs.review_open as review_open,
+         cm.review_done + rs.review_done as review_done,
          greatest(p.updated_at, s.last_activity) as last_activity
     from projects p
     left join clients c on c.id = p.client_id and c.org_id = p.org_id
     left join lateral (
       select count(*)::int as sequence_count,
              ${CUE_COUNT} as cue_count,
-             max(updated_at) as last_activity
+             max(updated_at) as last_activity,
+             array_agg(distinct source_lang order by source_lang) filter (where source_lang is not null) as source_langs
         from sequences
        where project_id = p.id
     ) s on true
+    left join lateral (
+      select (count(*) filter (where not cm.resolved))::int as review_open,
+             (count(*) filter (where cm.resolved))::int     as review_done
+        from comments cm join sequences sq on sq.id = cm.sequence_id
+       where sq.project_id = p.id and cm.org_id = p.org_id
+    ) cm on true
+    left join lateral (
+      select (count(*) filter (where rv.applied_at is null))::int     as review_open,
+             (count(*) filter (where rv.applied_at is not null))::int as review_done
+        from review_suggestions rv join sequences sq on sq.id = rv.sequence_id
+       where sq.project_id = p.id and rv.org_id = p.org_id
+    ) rs on true
     left join lateral (
       select array_agg(distinct lang order by lang) as target_langs
         from sequences sq, unnest(sq.target_langs) as lang

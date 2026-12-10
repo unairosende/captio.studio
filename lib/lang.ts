@@ -85,6 +85,18 @@ export function langLabel(lang: string): string {
 export const knownSource = (lang: string | null): string | null =>
   lang && lang !== 'Auto-detect' ? lang : null
 
+/**
+ * A project's languages as a subtitler says them: `ES → EN · FR`. The source
+ * only when every sequence shares one known source; mixed ones would make the
+ * arrow lie.
+ */
+export function projectLangs(p: { source_langs: string[]; target_langs: string[] }): string {
+  const sources = [...new Set(p.source_langs.map(knownSource).filter((l): l is string => !!l))]
+  const from = sources.length === 1 ? shortLang(sources[0]) : null
+  const targets = p.target_langs.map(shortLang).join(' · ')
+  return from && targets ? `${from} → ${targets}` : (from ?? targets)
+}
+
 export function describeSequence(q: { cue_count: number; source_lang: string | null; target_langs: string[] }): string {
   const src = knownSource(q.source_lang)
   const from = src ? shortLang(src) : null

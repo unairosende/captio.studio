@@ -42,6 +42,12 @@ export interface SequenceRow {
 export type SequenceSummary = Omit<SequenceRow, 'data'> & {
   /** How many cues it holds, counted in the database rather than shipped. */
   cue_count: number
+  /** Comments not yet resolved plus the client's proposals not yet applied: what review left open. */
+  review_open: number
+  /** Comments resolved plus proposals applied: what review closed. */
+  review_done: number
+  /** Who wrote a line last, a member or a client (cue_authors); null before anyone has. */
+  last_author: string | null
 }
 
 /**
@@ -61,11 +67,32 @@ const CUE_COUNT = `case
      else 0
    end as cue_count`
 
+/**
+ * What review left on a sequence, counted the way the editor paints its cells:
+ * open is a comment not resolved or a proposal not applied (orange), done is
+ * the rest (green). Counted here so a card can say it without opening anything.
+ */
+const REVIEW_COUNTS =
+  `((select count(*) from comments c
+      where c.sequence_id = sequences.id and c.org_id = sequences.org_id and not c.resolved)
+  + (select count(*) from review_suggestions r
+      where r.sequence_id = sequences.id and r.org_id = sequences.org_id and r.applied_at is null))::int as review_open,
+   ((select count(*) from comments c
+      where c.sequence_id = sequences.id and c.org_id = sequences.org_id and c.resolved)
+  + (select count(*) from review_suggestions r
+      where r.sequence_id = sequences.id and r.org_id = sequences.org_id and r.applied_at is not null))::int as review_done,
+   (select coalesce(u."name", g."name") from cue_authors a
+      left join "user" u on u."id" = a.author_id
+      left join review_guests g on g.id = a.guest_id
+     where a.sequence_id = sequences.id and a.org_id = sequences.org_id
+     order by a.at desc limit 1) as last_author`
+
 const SUMMARY_COLS =
   `id, org_id, project_id, name, source_lang, target_langs, fps, version, created_by,
    admin_id, (select u."name" from "user" u where u."id" = admin_id) as admin_name,
    created_at, updated_at,
-   ${CUE_COUNT}`
+   ${CUE_COUNT},
+   ${REVIEW_COUNTS}`
 
 /**
  * The sequences in one project.
