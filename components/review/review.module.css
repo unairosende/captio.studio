@@ -223,8 +223,12 @@ button.colName:hover > svg { opacity: .5; }
 .cell[data-folded] { padding: 0; cursor: pointer; }
 .cell[data-folded]:hover { background: var(--hover); }
 .cell[data-edited] { box-shadow: inset 2px 0 0 var(--ok); }
-/* Al equipo: un cliente ha propuesto otra cosa para esta línea (el panel Feedback dice qué). */
-.cell[data-proposed] { box-shadow: inset 2px 0 0 var(--ink-3); }
+/* Al equipo: un cliente ha propuesto otra cosa para esta línea (el panel
+   Feedback dice qué). El fondo de la revisión: naranja, algo abierto. */
+.cell[data-proposed] { background: var(--accent-bg); }
+.cell[data-proposed][data-editable]:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+/* La que se señala o se ha elegido en el panel. */
+.cell[data-lit] { box-shadow: inset 0 0 0 2px var(--accent); }
 .text { white-space: pre-wrap; word-break: break-word; }
 .edit { font-size: var(--fs-md); }
 .cellBadge { position: absolute; top: var(--sp-2); right: var(--sp-2); }
@@ -268,8 +272,46 @@ button.colName:hover > svg { opacity: .5; }
 
 /* ── El feedback del cliente (el equipo) ───────────────────────────────── */
 
-.proposalHead { display: flex; align-items: center; gap: var(--sp-2); }
+/* Cada propuesta lleva a su línea: la tarjeta entera se pulsa, y su número
+   se enciende en el naranja de la celda a la que va. */
+.proposal {
+  margin: 0 calc(-1 * var(--sp-4));
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm);
+  line-height: var(--lh);
+  cursor: pointer;
+  transition: background var(--t-fast);
+}
+.proposal:hover { background: var(--hover); }
+.proposal[aria-current="true"] { background: var(--select); }
+.proposalHead { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: 2px; }
 .proposalHead > :global(.btn) { margin-left: auto; }
+.proposalWhere {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.proposalWhere:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--r-sm); }
+.proposalNum {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  background: var(--select);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  transition: background var(--t-fast), color var(--t-fast);
+}
+.proposal:hover .proposalNum,
+.proposal[aria-current="true"] .proposalNum,
+.proposalWhere:focus-visible .proposalNum { background: var(--accent-bg); color: color-mix(in srgb, var(--accent) 80%, var(--ink)); }
 .proposalNote { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); }
 .feedbackFoot { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line-2); font-size: var(--fs-sm); }
 

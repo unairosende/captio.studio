@@ -593,6 +593,25 @@ export default function ReviewClient(props: ReviewProps) {
   const lastMilestone = numbered[0]
   const nextLabel = vLabel({ milestone: Math.max(lastMilestone?.milestone ?? 0, 1) + 1 })
 
+  // A proposal leads to its line: the one under the pointer, else the last one
+  // gone to, lights its cell in the sheet.
+  const [pointedProposal, setPointedProposal] = useState<string | null>(null)
+  const [currentProposal, setCurrentProposal] = useState<string | null>(null)
+  // A card discarded under the pointer never says it was left: one gone gives way.
+  const litCell = feedbackOpen
+    ? [pointedProposal, currentProposal].find(k => k !== null && proposedOn.has(k)) ?? null
+    : null
+
+  function goToProposal(p: SuggestionRow) {
+    setCurrentProposal(cellKey(p.cue_index, p.lang))
+    const cue = cues.subtitles.find(c => c.index === p.cue_index)
+    if (!cue) return
+    if (!rows.includes(cue)) setFilter('all')
+    if (!openCols.has(p.lang)) unfold(p.lang)
+    requestAnimationFrame(() => document.getElementById(`cue-${p.cue_index}`)?.scrollIntoView({ block: 'center' }))
+    seekTo(cue)
+  }
+
   async function discard(p: SuggestionRow) {
     const r = await api(`/api/sequences/${sequence.id}/feedback/${p.id}`, { method: 'DELETE' })
     if (!r.ok && r.status !== 404) { setError(r.error); return }
@@ -848,6 +867,7 @@ export default function ReviewClient(props: ReviewProps) {
                         data-folded
                         data-edited={edited.has(cellKey(cue.index, lang)) || undefined}
                         data-proposed={!proposing && proposedOn.has(cellKey(cue.index, lang)) ? '' : undefined}
+                        data-lit={litCell === cellKey(cue.index, lang) || undefined}
                         onClick={() => unfold(lang)}
                       />
                     )
@@ -869,6 +889,7 @@ export default function ReviewClient(props: ReviewProps) {
                       data-editable={editable || undefined}
                       data-edited={edited.has(cellKey(cue.index, lang)) || undefined}
                       data-proposed={proposal ? '' : undefined}
+                      data-lit={litCell === cellKey(cue.index, lang) || undefined}
                       data-picture={(Boolean(playback) && lang === overlayLang) || undefined}
                       title={proposal ? `Propuesta de ${proposal.author_name}: ${proposal.text}` : undefined}
                       onClick={() => {
@@ -937,13 +958,28 @@ export default function ReviewClient(props: ReviewProps) {
               {suggestions.length === 0 && <p className="muted">No queda nada por aplicar.</p>}
               {suggestions.map(p => {
                 const now = byLang[p.lang]?.get(p.cue_index)
+                const key = cellKey(p.cue_index, p.lang)
                 return (
-                  <div key={p.id} className={s.change}>
+                  <div
+                    key={p.id}
+                    className={s.proposal}
+                    aria-current={currentProposal === key || undefined}
+                    onClick={() => goToProposal(p)}
+                    onMouseEnter={() => setPointedProposal(key)}
+                    onMouseLeave={() => setPointedProposal(null)}
+                  >
                     <div className={s.proposalHead}>
-                      <span className={s.changeWhere}>
-                        <a href={`#cue-${p.cue_index}`}>#{p.cue_index}</a> · {label(p.lang)} · {p.author_name}
-                      </span>
-                      <button className="btn btn-quiet" onClick={() => void discard(p)} disabled={!!settleRefusal} title={settleRefusal}>Descartar</button>
+                      {/* The keyboard's way in; its click reaches the card's, which goes. */}
+                      <button
+                        type="button"
+                        className={s.proposalWhere}
+                        title={now === undefined ? undefined : `Ir a la línea ${p.cue_index} en la tabla`}
+                        onFocus={() => setPointedProposal(key)}
+                        onBlur={() => setPointedProposal(null)}
+                      >
+                        <span className={s.proposalNum}>#{p.cue_index}</span> · {label(p.lang)} · {p.author_name}
+                      </button>
+                      <button className="btn btn-quiet" onClick={e => { e.stopPropagation(); void discard(p) }} disabled={!!settleRefusal} title={settleRefusal}>Descartar</button>
                     </div>
                     <div className={s.changeText}>
                       {wordDiff(now ?? '', p.text).map((op, i) =>
