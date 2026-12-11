@@ -593,6 +593,15 @@ export default function ReviewClient(props: ReviewProps) {
   const lastMilestone = numbered[0]
   const nextLabel = vLabel({ milestone: Math.max(lastMilestone?.milestone ?? 0, 1) + 1 })
 
+  // By language, or all of them. Only the list: «Aplicar feedback» is still the
+  // whole round, one version (a language filtered out is not left behind).
+  const [feedbackLang, setFeedbackLang] = useState<string | null>(null)
+  const feedbackLangs = langs
+    .map(l => [l, suggestions.filter(p => p.lang === l).length] as const)
+    .filter(([, n]) => n > 0)
+  const shownLang = feedbackLangs.some(([l]) => l === feedbackLang) ? feedbackLang : null
+  const shownSuggestions = shownLang ? suggestions.filter(p => p.lang === shownLang) : suggestions
+
   // A proposal leads to its line: the one under the pointer, else the last one
   // gone to, lights its cell in the sheet.
   const [pointedProposal, setPointedProposal] = useState<string | null>(null)
@@ -954,9 +963,19 @@ export default function ReviewClient(props: ReviewProps) {
               <span className="caps">Feedback del cliente</span>
               <button className="btn btn-quiet btn-icon" onClick={() => setFeedbackOpen(false)} aria-label="Cerrar el feedback">×</button>
             </div>
+            {feedbackLangs.length > 1 && (
+              <div className={s.feedbackLangs}>
+                <div className="seg" role="group" aria-label="De qué idioma">
+                  <button aria-pressed={!shownLang} onClick={() => setFeedbackLang(null)}>Todas · {suggestions.length}</button>
+                  {feedbackLangs.map(([l, n]) => (
+                    <button key={l} aria-pressed={shownLang === l} onClick={() => setFeedbackLang(l)}>{short(l)} · {n}</button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className={s.changes}>
               {suggestions.length === 0 && <p className="muted">No queda nada por aplicar.</p>}
-              {suggestions.map(p => {
+              {shownSuggestions.map(p => {
                 const now = byLang[p.lang]?.get(p.cue_index)
                 const key = cellKey(p.cue_index, p.lang)
                 return (

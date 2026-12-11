@@ -274,6 +274,8 @@ button.colName:hover > svg { opacity: .5; }
 
 /* Cada propuesta lleva a su línea: la tarjeta entera se pulsa, y su número
    se enciende en el naranja de la celda a la que va. */
+.feedbackLangs { flex: none; padding: var(--sp-2) var(--sp-4) 0; }
+.feedbackLangs > :global(.seg) { flex-wrap: wrap; }
 .proposal {
   margin: 0 calc(-1 * var(--sp-4));
   padding: var(--sp-2) var(--sp-4);
