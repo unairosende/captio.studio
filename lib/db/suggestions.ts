@@ -1,3 +1,4 @@
+import { ROUND_MINUTES, ROUND_NOTE } from '../review/protocol.ts'
 import { applyTextEdits, readCues, trackIn, type TextEdit, type Translations } from '../subtitles/data.ts'
 import type { Subtitle } from '../subtitles/types.ts'
 import { readMarks, writeMarks } from './authors.ts'
@@ -142,13 +143,6 @@ export interface AppliedFeedback {
   ids: string[]
 }
 
-/**
- * Proposals accepted one by one go into one numbered version: the latest one,
- * while it is this person's round of feedback, nothing was saved after it, and
- * it began this recently. Otherwise every line accepted would be a v0N.
- */
-const ROUND_MINUTES = 60
-const ROUND_NOTE = 'Feedback aplicado'
 
 /**
  * «Aplicar feedback»: every pending proposal written into the sequence in one

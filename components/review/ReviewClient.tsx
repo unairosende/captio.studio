@@ -13,7 +13,7 @@ import { api, send } from '@/lib/api'
 import type { VersionSummary } from '@/lib/db/sequences'
 import type { SuggestionRow } from '@/lib/db/suggestions'
 import { knownSource, shortLang } from '@/lib/lang'
-import { REVIEW_GUEST_HEADER, REVIEW_TOKEN_HEADER } from '@/lib/review/protocol'
+import { continuesRound, REVIEW_GUEST_HEADER, REVIEW_TOKEN_HEADER } from '@/lib/review/protocol'
 import { readCues, srtToSec, wordDiff } from '@/lib/subtitles'
 import type { TextEdit } from '@/lib/subtitles/data'
 import type { ProjectComment } from '@/types/comment'
@@ -592,9 +592,12 @@ export default function ReviewClient(props: ReviewProps) {
   const proposedOn = useMemo(() => new Map(suggestions.map(p => [cellKey(p.cue_index, p.lang), p])), [suggestions])
   const lastMilestone = numbered[0]
   const nextLabel = vLabel({ milestone: Math.max(lastMilestone?.milestone ?? 0, 1) + 1 })
+  // Applied again within the round (another language, say), it lands in the same version.
+  const addsTo = lastMilestone && continuesRound(versions, self.userId) ? vLabel(lastMilestone) : null
 
-  // By language, or all of them. Only the list: «Aplicar feedback» is still the
-  // whole round, one version (a language filtered out is not left behind).
+  // By language, or all of them, and «Aplicar feedback» takes what is shown:
+  // a language filtered out stays pending. Applied one after another, they
+  // still make one version (continuesRound).
   const [feedbackLang, setFeedbackLang] = useState<string | null>(null)
   const feedbackLangs = langs
     .map(l => [l, suggestions.filter(p => p.lang === l).length] as const)
@@ -629,7 +632,7 @@ export default function ReviewClient(props: ReviewProps) {
 
   async function applyFeedback() {
     setApplying(true)
-    const r = await send(`/api/sequences/${sequence.id}/feedback`, { ids: suggestions.map(p => p.id) })
+    const r = await send(`/api/sequences/${sequence.id}/feedback`, { ids: shownSuggestions.map(p => p.id) })
     setApplying(false)
     if (!r.ok) { setError(r.error); return }
     // A new sequence version remounts the view (key) with the words and history the server now has.
@@ -1023,12 +1026,12 @@ export default function ReviewClient(props: ReviewProps) {
                   title={settleRefusal}
                   onClick={() => void applyFeedback()}
                 >
-                  Aplicar feedback · {plural(suggestions.length, 'cambio', 'cambios')}
+                  Aplicar feedback{shownLang ? ` ${short(shownLang)}` : ''} · {plural(shownSuggestions.length, 'cambio', 'cambios')}
                 </button>
                 <span className="muted">
                   {unsaved > 0
                     ? 'Espera a que se guarden tus cambios.'
-                    : `Se guarda como ${nextLabel}${lastMilestone ? '' : ', y lo de ahora como v01'}. Puedes volver atrás desde Versiones.`}
+                    : `${addsTo ? `Se suma a ${addsTo}` : `Se guarda como ${nextLabel}${lastMilestone ? '' : ', y lo de ahora como v01'}`}. Puedes volver atrás desde Versiones.`}
                 </span>
               </div>
             )}
