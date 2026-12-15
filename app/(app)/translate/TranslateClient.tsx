@@ -110,7 +110,8 @@ export default function TranslateClient({ user, members, portal, entitlement, pr
   // has the file ready: what was just loaded is what it transcribes.
   useEffect(() => useSubtitleStore.subscribe((st, prev) => {
     const file = st.playback?.file
-    if (file && file !== prev.playback?.file && !st.subtitles.length) setPane('transcribe')
+    // Alinear asks for the file too, and keeps its pane when it gets one.
+    if (file && file !== prev.playback?.file && !st.subtitles.length) setPane(p => p === 'align' ? p : 'transcribe')
     // "Nueva secuencia" from the header's menu leaves the one that was open.
     if (prev.sequenceId && !st.sequenceId && !st.subtitles.length) setCreating(true)
   }), [])

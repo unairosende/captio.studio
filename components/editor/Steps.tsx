@@ -17,11 +17,11 @@ import LangPicker from './LangPicker'
 import ReviewLink from './ReviewLink'
 import SendToPortal from './SendToPortal'
 import {
-  CommentIcon, DeliverIcon, FileIcon, MicIcon, PanelLeftIcon, PropsIcon, ReviewIcon, SendIcon, TranslateIcon,
+  AlignIcon, CommentIcon, DeliverIcon, FileIcon, MicIcon, PanelLeftIcon, PropsIcon, ReviewIcon, SendIcon, TranslateIcon,
 } from './icons'
 import { ANY_FILE, NO_CUES_PASTED, useExport, useImport, useTranscribe, useTranslate } from './useJobs'
 
-export type Step = 'import' | 'transcribe' | 'translate' | 'deliver' | 'send'
+export type Step = 'import' | 'transcribe' | 'align' | 'translate' | 'deliver' | 'send'
 /** What is not a step, because it never ends. Its controls are Panel.tsx. */
 export type Section = 'review' | 'props' | 'comments'
 /** Whatever fills the sidebar. */
@@ -30,6 +30,7 @@ export type Pane = Step | Section
 const STEPS: { id: Step; name: string; icon: ReactNode }[] = [
   { id: 'import', name: 'Importar', icon: <FileIcon /> },
   { id: 'transcribe', name: 'Transcribir', icon: <MicIcon /> },
+  { id: 'align', name: 'Alinear', icon: <AlignIcon /> },
   { id: 'translate', name: 'Traducir', icon: <TranslateIcon /> },
   { id: 'deliver', name: 'Entregar', icon: <DeliverIcon /> },
 ]
@@ -67,7 +68,7 @@ export function Sidebar({ name, onFold, children }: { name: string; onFold: () =
 }
 
 /**
- * The work, as icons down a rail: import, transcribe, translate, deliver —
+ * The work, as icons down a rail: import, transcribe, align, translate, deliver —
  * then, under a rule, what is not a step because it never ends: review,
  * properties, comments — and at the foot, apart, the last step: send it to
  * the client. The name shows on hover; pressing one fills
@@ -111,6 +112,8 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
   const [givenLang, setGivenLang] = useState('')
   const [givenError, setGivenError] = useState<string | null>(null)
   const textRef = useRef<HTMLInputElement>(null)
+  // Transcribir and Alinear run the same job: it shows in the one that started it.
+  const [aligning, setAligning] = useState(false)
   async function openText(f: File) {
     try {
       setGiven(/\.docx$/i.test(f.name) ? await docxText(new Uint8Array(await f.arrayBuffer())) : await f.text())
@@ -128,10 +131,41 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
   const media = playback?.file
   const loadMedia = () => document.querySelector<HTMLButtonElement>(`[data-cmd="${LOAD_MEDIA}"]`)?.click()
   const jobOf = (id: Pane) =>
-    id === 'transcribe' ? transcribeJob
+    id === 'transcribe' ? (aligning ? null : transcribeJob)
+    : id === 'align' ? (aligning ? transcribeJob : null)
     : id === 'translate' ? translateJob
     : id === 'review' ? { running: reviewJob.running || backTranslateJob.running, error: reviewJob.error ?? backTranslateJob.error }
     : null
+
+  // What both Transcribir and Alinear start from: the audio's language and the file.
+  const source = (
+    <>
+      {/* The sequence's own language, the one Traducir reads from too: one value, wherever it is chosen. */}
+      <div>
+        <label className="caps" htmlFor="xcLang">Idioma del audio</label>
+        <LangPicker id="xcLang" auto value={srcLang} onChange={setSrcLang} locked={srcLocked} />
+      </div>
+      {media ? (
+        <div className={s.file}>
+          <span title={media.name}>{media.name}</span>
+          <span>{(media.size / 1024 / 1024).toFixed(1)} MB</span>
+          <button className="btn btn-quiet" onClick={loadMedia}>Cambiar</button>
+        </div>
+      ) : (
+        <button type="button" className={s.drop} onClick={loadMedia}>
+          <span>Elige un audio o un vídeo</span>
+          <small>MP3 · MP4 · WAV · M4A · MOV</small>
+        </button>
+      )}
+    </>
+  )
+  const jobState = (
+    <>
+      {transcribeJob.running && <div className={s.jobMsg}>{transcribeJob.message}</div>}
+      {!transcribeJob.running && transcribeJob.message && <div className={s.jobMsg} data-tone="ok">{transcribeJob.message}</div>}
+      {transcribeJob.error && <div className={s.jobMsg} data-tone="danger">{transcribeJob.error}</div>}
+    </>
+  )
 
   const railBtn = ({ id, name, icon }: { id: Pane; name: string; icon: ReactNode }) => {
     const job = jobOf(id)
@@ -188,30 +222,22 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
             {/* 02 · Transcribir */}
             {open === 'transcribe' && (
               <>
-                {/* The sequence's own language, the one Traducir reads from too: one value, wherever it is chosen. */}
+                {source}
                 <div>
-                  <label className="caps" htmlFor="xcLang">Idioma del audio</label>
-                  <LangPicker id="xcLang" auto value={srcLang} onChange={setSrcLang} locked={srcLocked} />
+                  <button className="btn btn-primary" data-cmd="Transcribir el audio" disabled={!media || transcribeJob.running} aria-busy={(transcribeJob.running && !aligning) || undefined}
+                    onClick={() => { setAligning(false); void transcribe.start() }}>Transcribir</button>
                 </div>
-                {media ? (
-                  <div className={s.file}>
-                    <span title={media.name}>{media.name}</span>
-                    <span>{(media.size / 1024 / 1024).toFixed(1)} MB</span>
-                    <button className="btn btn-quiet" onClick={loadMedia}>Cambiar</button>
-                  </div>
-                ) : (
-                  <button type="button" className={s.drop} onClick={loadMedia}>
-                    <span>Elige un audio o un vídeo</span>
-                    <small>MP3 · MP4 · WAV · M4A · MOV</small>
-                  </button>
-                )}
+                {!aligning && jobState}
+                {meter && <Allowance meter={meter} />}
+              </>
+            )}
+
+            {/* 03 · Alinear: the text is already written, and only wants timing. */}
+            {open === 'align' && (
+              <>
+                {source}
                 <div>
-                  <button className="btn btn-primary" data-cmd="Transcribir el audio" disabled={!media || transcribeJob.running} aria-busy={transcribeJob.running || undefined}
-                    onClick={() => void transcribe.start()}>Transcribir</button>
-                </div>
-                {/* Alinear: the text is already written, and only wants timing. */}
-                <div>
-                  <label className="caps" htmlFor="alignText">¿Ya tienes el texto?</label>
+                  <label className="caps" htmlFor="alignText">Tu texto</label>
                   <textarea id="alignText" className="field" rows={4} value={given} spellCheck={false}
                     placeholder="Pega la transcripción o ábrela, y se cuadra con el vídeo tal cual está escrita."
                     onChange={e => { setGiven(e.target.value); setGivenError(null) }} />
@@ -226,17 +252,15 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
                   {givenLang && <div className={`${s.hint} ${s.follows}`}>Se transcribe el audio como original y tu texto entra como su traducción, repartido por sentido.</div>}
                 </div>
                 <div>
-                  <button className="btn" data-cmd="Alinear un texto con el vídeo" disabled={!media || !given.trim() || transcribeJob.running}
-                    onClick={() => void transcribe.start({ text: given, lang: givenLang || null })}>Alinear con el vídeo</button>
+                  <button className="btn btn-primary" data-cmd="Alinear un texto con el vídeo" disabled={!media || !given.trim() || transcribeJob.running} aria-busy={(transcribeJob.running && aligning) || undefined}
+                    onClick={() => { setAligning(true); void transcribe.start({ text: given, lang: givenLang || null }) }}>Alinear con el vídeo</button>
                 </div>
-                {transcribeJob.running && <div className={s.jobMsg}>{transcribeJob.message}</div>}
-                {!transcribeJob.running && transcribeJob.message && <div className={s.jobMsg} data-tone="ok">{transcribeJob.message}</div>}
-                {transcribeJob.error && <div className={s.jobMsg} data-tone="danger">{transcribeJob.error}</div>}
+                {aligning && jobState}
                 {meter && <Allowance meter={meter} />}
               </>
             )}
 
-            {/* 03 · Traducir */}
+            {/* 04 · Traducir */}
             {open === 'translate' && (
               <>
                 <div>
@@ -269,7 +293,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
               </>
             )}
 
-            {/* 04 · Entregar */}
+            {/* 05 · Entregar */}
             {open === 'deliver' && (
               <>
                 <div>
@@ -309,7 +333,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
               </>
             )}
 
-            {/* 05 · Enviar */}
+            {/* 06 · Enviar */}
             {open === 'send' && (
               <>
                 {!mayAdmin && <div className={s.hint}>{onlyTheAdmin(admin.name, 'enviarla al cliente')}</div>}
@@ -330,7 +354,7 @@ export default function Steps({ entitlement, open, onOpen }: Props) {
       <input ref={textRef} type="file" accept=".txt,.docx,text/plain" hidden
         onChange={e => { const f = e.target.files?.[0]; if (f) void openText(f); e.target.value = '' }} />
       <span hidden>
-        {open !== 'transcribe' && <button data-cmd="Alinear un texto con el vídeo" onClick={() => onOpen('transcribe')} />}
+        {open !== 'align' && <button data-cmd="Alinear un texto con el vídeo" onClick={() => onOpen('align')} />}
         {open !== 'import' &&<button data-cmd="Importar un archivo" data-cmd-hint="Vídeo · audio · SRT · VTT · TXT · CSV" onClick={() => fileRef.current?.click()} />}
         {open !== 'transcribe' && <button data-cmd="Transcribir el audio" onClick={() => onOpen('transcribe')} />}
         {open !== 'translate' && hasSubs && !!targetLang && !translateJob.running && <button data-cmd="Traducir al idioma de destino" data-cmd-hint={shortLang(targetLang)} onClick={() => void translate.start(targetLang)} />}

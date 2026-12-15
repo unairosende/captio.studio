@@ -29,6 +29,11 @@ export const MicIcon = () => (
   <Svg><rect x="6" y="1.5" width="4" height="8" rx="2" /><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" /></Svg>
 )
 
+/** Lines of text over a ruler: a text already written, given its times. */
+export const AlignIcon = () => (
+  <Svg><path d="M2 3h12M2 6h9M2 9h11" /><path d="M2 13h12M4.5 11.5v3M8 11.5v3M11.5 11.5v3" /></Svg>
+)
+
 /** Two scripts: what gets translated. */
 export const TranslateIcon = () => (
   <Svg><path d="M2 3.5h7M5.5 1.5v2M8 3.5c-.5 3-2.5 5.5-5.5 7M4 6.5c.7 1.8 2.3 3.3 4.5 4.3" /><path d="M9 14.5l2.5-6 2.5 6M10 12.5h3" /></Svg>
